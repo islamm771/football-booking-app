@@ -1,0 +1,343 @@
+// Football Fields Booking & Management — Multi-tenant SaaS
+// Target: Prisma 5/6 + PostgreSQL
+//
+// Conventions
+//  - Every tenant-owned table has tenantId. ALWAYS filter by it in queries.
+//  - Booking times are timestamptz (UTC in DB). Weekly rules (availability,
+//    pricing, recurring) use the tenant's timezone, times stored as minutes
+//    from midnight (e.g. 20:00 = 1200). closesAtMin may exceed 1440 for
+//    venues that close after midnight (02:00 = 1560).
+//  - dayOfWeek: 0 = Sunday ... 6 = Saturday.
+//  - No-overlap protection lives in the DB (see booking_constraints.sql).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Enums ─────────────────────────
+
+enum TenantStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum UserRole {
+  PLATFORM_ADMIN
+  OWNER
+  STAFF
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+// BLOCK = field closed for maintenance/private use (no customer).
+// Modeled as a booking so the DB overlap constraint covers it too.
+enum BookingSource {
+  ONLINE
+  MANUAL
+  RECURRING
+  BLOCK
+}
+
+// Booking-level payment state (separate from BookingStatus)
+enum PaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  REFUNDED
+}
+
+enum RecurringStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  ONLINE
+  INSTAPAY
+  VODAFONE_CASH
+  ORANGE_CASH
+}
+
+enum PaymentKind {
+  PAYMENT
+  REFUND
+}
+
+enum TransactionStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+// ───────────────────────── Tenancy & Users ─────────────────────────
+
+model Tenant {
+  id        String       @id @default(cuid())
+  name      String
+  slug      String       @unique
+  phone     String?
+  address   String?
+  city      String?
+  timezone  String       @default("Africa/Cairo")
+  currency  String       @default("EGP")
+  status    TenantStatus @default(PENDING)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  users             User[]
+  fields            Field[]
+  customers         Customer[]
+  bookings          Booking[]
+  recurringBookings RecurringBooking[]
+  payments          Payment[]
+  pricingRules      PricingRule[]
+  availabilityRules AvailabilityRule[]
+  auditLogs         AuditLog[]
+
+  instapayNumber     String?
+  vodafoneCashNumber String?
+  orangeCashNumber   String?
+  depositPercent     Int     @default(25)
+  holdMinutes        Int     @default(30)
+}
+
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String? // null for PLATFORM_ADMIN
+  name         String
+  email        String   @unique
+  phone        String?
+  passwordHash String? // null if auth is delegated (Supabase / OAuth)
+  role         UserRole
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant            Tenant?    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBookings   Booking[]  @relation("BookingCreatedBy")
+  cancelledBookings Booking[]  @relation("BookingCancelledBy")
+  receivedPayments  Payment[]
+  auditLogs         AuditLog[]
+
+  @@index([tenantId])
+}
+
+// ───────────────────────── Fields ─────────────────────────
+
+model Field {
+  id                  String   @id @default(cuid())
+  tenantId            String
+  name                String
+  type                String? // free text: "خماسي", "سباعي", ... (not fixed)
+  attributes          Json? // free-form: surface, lighting, capacity...
+  address             String?
+  mapsUrl             String? // رابط جوجل ماب (اختياري)
+  minDurationMinutes  Int      @default(60)
+  durationStepMinutes Int      @default(30)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  availabilityRules AvailabilityRule[]
+  pricePerHour      Decimal?           @db.Decimal(10, 2)
+  bookings          Booking[]
+  recurringBookings RecurringBooking[]
+  pricingRules      PricingRule[]
+
+  @@index([tenantId])
+}
+
+// Weekly opening windows. A field can have several windows per day.
+model AvailabilityRule {
+  id          String @id @default(cuid())
+  tenantId    String
+  fieldId     String
+  dayOfWeek   Int
+  opensAtMin  Int
+  closesAtMin Int
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  field  Field  @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@index([fieldId, dayOfWeek])
+  @@index([tenantId])
+}
+
+// Price per hour by field / weekday / time window.
+// fieldId = null  → applies to all fields of the tenant.
+// dayOfWeek = null → applies to every day.
+// When several rules match, the highest `priority` wins.
+model PricingRule {
+  id           String    @id @default(cuid())
+  tenantId     String
+  fieldId      String?
+  dayOfWeek    Int?
+  fromMin      Int
+  toMin        Int
+  pricePerHour Decimal   @db.Decimal(10, 2)
+  priority     Int       @default(0)
+  validFrom    DateTime? @db.Date
+  validTo      DateTime? @db.Date
+  isActive     Boolean   @default(true)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  field  Field? @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([fieldId])
+}
+
+// ───────────────────────── Customers ─────────────────────────
+
+model Customer {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  phone     String
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bookings          Booking[]
+  recurringBookings RecurringBooking[]
+
+  // Same phone can exist under different tenants (data isolation)
+  @@unique([tenantId, phone])
+  @@index([tenantId, name])
+}
+
+// ───────────────────────── Bookings ─────────────────────────
+
+// Fixed weekly booking ("تثبيت الحجز"): same field, same weekday & time.
+// A job generates concrete Booking rows ahead of time (e.g. 8 weeks);
+// each generated Booking is paid on its own.
+model RecurringBooking {
+  id              String          @id @default(cuid())
+  tenantId        String
+  fieldId         String
+  customerId      String
+  dayOfWeek       Int
+  startMin        Int // minutes from midnight, tenant timezone
+  durationMin     Int
+  startDate       DateTime        @db.Date
+  endDate         DateTime?       @db.Date // null = open-ended
+  pricePerSession Decimal?        @db.Decimal(10, 2) // null = use pricing rules
+  status          RecurringStatus @default(ACTIVE)
+  generatedUntil  DateTime?       @db.Date
+  notes           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  field    Field     @relation(fields: [fieldId], references: [id])
+  customer Customer  @relation(fields: [customerId], references: [id])
+  bookings Booking[]
+
+  @@index([tenantId, status])
+  @@index([fieldId, dayOfWeek])
+}
+
+model Booking {
+  id                 String        @id @default(cuid())
+  tenantId           String
+  fieldId            String
+  customerId         String? // null only for source = BLOCK
+  recurringBookingId String?
+  startsAt           DateTime      @db.Timestamptz(3)
+  endsAt             DateTime      @db.Timestamptz(3)
+  status             BookingStatus @default(PENDING)
+  source             BookingSource
+  paymentStatus      PaymentStatus @default(UNPAID)
+  totalPrice         Decimal       @default(0) @db.Decimal(10, 2) // price locked at creation
+  paidAmount         Decimal       @default(0) @db.Decimal(10, 2) // sum of succeeded payments − refunds
+  notes              String?
+  cancelReason       String?
+  cancelledAt        DateTime?     @db.Timestamptz(3)
+  cancelledById      String?
+  createdById        String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  field            Field             @relation(fields: [fieldId], references: [id])
+  customer         Customer?         @relation(fields: [customerId], references: [id])
+  recurringBooking RecurringBooking? @relation(fields: [recurringBookingId], references: [id])
+  createdBy        User?             @relation("BookingCreatedBy", fields: [createdById], references: [id])
+  cancelledBy      User?             @relation("BookingCancelledBy", fields: [cancelledById], references: [id])
+  payments         Payment[]
+  publicToken      String            @unique @default(uuid()) // العميل بيوصل لحجزه بيه (مش الـ id)
+  depositAmount    Decimal           @default(0) @db.Decimal(10, 2)
+  holdExpiresAt    DateTime?         @db.Timestamptz(3)
+
+  // Prevents generating the same week twice for a recurring series
+  @@unique([recurringBookingId, startsAt])
+  @@index([tenantId, startsAt])
+  @@index([fieldId, startsAt])
+  @@index([customerId])
+  @@index([tenantId, status, paymentStatus])
+  @@index([status, holdExpiresAt])
+}
+
+// ───────────────────────── Payments ─────────────────────────
+
+model Payment {
+  id           String            @id @default(cuid())
+  tenantId     String
+  bookingId    String
+  kind         PaymentKind       @default(PAYMENT)
+  method       PaymentMethod
+  status       TransactionStatus @default(SUCCEEDED)
+  amount       Decimal           @db.Decimal(10, 2) // always positive; kind says direction
+  gateway      String? // e.g. "paymob", "fawry"
+  gatewayRef   String? // verify via gateway webhook, never via redirect
+  note         String?
+  receivedById String?
+  paidAt       DateTime          @default(now()) @db.Timestamptz(3)
+  createdAt    DateTime          @default(now())
+  senderPhone  String? // الرقم اللي حوّل منه العميل
+  senderRef    String? // رقم العملية (اختياري)
+
+  tenant     Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  booking    Booking @relation(fields: [bookingId], references: [id])
+  receivedBy User?   @relation(fields: [receivedById], references: [id])
+
+  @@unique([gateway, gatewayRef]) // idempotent webhook handling
+  @@index([tenantId, paidAt])
+  @@index([bookingId])
+}
+
+// ───────────────────────── Audit ─────────────────────────
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  userId    String?
+  entity    String // "Booking", "Payment", ...
+  entityId  String
+  action    String // "create" | "update" | "cancel" | ...
+  before    Json?
+  after     Json?
+  createdAt DateTime @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([entity, entityId])
+}
