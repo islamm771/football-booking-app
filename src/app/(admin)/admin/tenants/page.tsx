@@ -1,8 +1,8 @@
 
 import AdminFilters from "@/components/admin/admin-filters";
-import { Button } from "@/components/admin/button";
 import DataPagination from "@/components/admin/data-pagination";
 import DataTable from "@/components/admin/data-table";
+import { Button } from "@/components/ui/button";
 import { TenantStatus } from "@/generated/prisma/client";
 import { requireAdmin } from "@/lib/admin";
 import { getAdminTenants } from "@/lib/admin/admin-tenants";

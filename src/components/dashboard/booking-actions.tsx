@@ -1,3 +1,4 @@
+
 "use client";
 
 import {
@@ -5,7 +6,9 @@ import {
   collectCash,
   markNoShow,
 } from "@/app/dashboard/bookings/actions";
+import FormInput from "@/components/ui/form-input";
 import { useState, useTransition } from "react";
+import { Button } from "../ui/button";
 
 type Props = {
   bookingId: string;
@@ -28,14 +31,20 @@ export default function BookingActions({
   const [showCash, setShowCash] = useState(false);
 
   const active = status === "PENDING" || status === "CONFIRMED";
+
   if (!active) return null;
 
   function run(fn: () => Promise<{ error?: string }>) {
     setError("");
+
     startTransition(async () => {
       const res = await fn();
-      if (res.error) setError(res.error);
-      else setShowCash(false);
+
+      if (res.error) {
+        setError(res.error);
+      } else {
+        setShowCash(false);
+      }
     });
   }
 
@@ -44,64 +53,77 @@ export default function BookingActions({
       paid > 0
         ? `العميل دفع ${paid} جنيه. لو لغيت لازم ترجّعله فلوسه بنفسك. متأكد؟`
         : "هتلغي الحجز ده. متأكد؟";
-    if (confirm(msg)) run(() => cancelBooking(bookingId));
-  }
 
-  const btn =
-    "cursor-pointer rounded-lg px-3 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50";
+    if (confirm(msg)) {
+      run(() => cancelBooking(bookingId));
+    }
+  }
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
         {remaining > 0 && (
-          <button
+          <Button
             type="button"
+            variant="solid"
+            size="sm"
             disabled={pending}
             onClick={() => setShowCash((v) => !v)}
-            className={`${btn} bg-green-500 text-black hover:bg-green-400`}
           >
             تحصيل كاش
-          </button>
+          </Button>
         )}
+
         {status === "CONFIRMED" && hasStarted && (
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             disabled={pending}
             onClick={() => run(() => markNoShow(bookingId))}
-            className={`${btn} border border-white/10 text-zinc-300 hover:bg-white/5`}
           >
             لم يحضر
-          </button>
+          </Button>
         )}
-        <button
+
+        <Button
           type="button"
+          variant="danger"
+          size="md"
           disabled={pending}
           onClick={onCancel}
-          className={`${btn} border border-red-500/30 text-red-400 hover:bg-red-500/10`}
         >
           إلغاء
-        </button>
+        </Button>
       </div>
 
       {showCash && (
-        <div className="flex items-center gap-2">
-          <input
-            type="number"
-            dir="ltr"
-            min={1}
-            max={remaining}
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="w-28 rounded-lg border border-white/10 bg-[#080f0c] px-3 py-2 text-sm text-white outline-none focus:border-green-500"
-          />
-          <button
+        <div className="flex items-end gap-2">
+          <div className="w-28">
+            <FormInput
+              name="amount"
+              label="المبلغ"
+              type="number"
+              dir="ltr"
+              min={1}
+              max={remaining}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-full rounded-lg border border-white/10 bg-[#080f0c] px-3 py-2 text-sm text-white outline-none focus:border-green-500"
+            />
+          </div>
+
+          <Button
             type="button"
-            disabled={pending}
-            onClick={() => run(() => collectCash(bookingId, Number(amount)))}
-            className={`${btn} bg-green-500 text-black hover:bg-green-400`}
+            variant="solid"
+            size="md"
+            disabled={pending || Number(amount) <= 0 || Number(amount) > remaining}
+            onClick={() =>
+              run(() => collectCash(bookingId, Number(amount)))
+            }
           >
             {pending ? "..." : "تأكيد"}
-          </button>
+          </Button>
         </div>
       )}
 

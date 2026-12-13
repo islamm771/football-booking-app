@@ -1,6 +1,7 @@
 "use client";
 
 import { updateSettings, type SettingsState } from "@/app/dashboard/settings/actions";
+import FormInput from "@/components/ui/form-input";
 import { useActionState } from "react";
 
 type Props = {
@@ -15,59 +16,44 @@ type Props = {
   };
 };
 
-const input =
-  "w-full rounded-xl border border-white/10 bg-[#080f0c] px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-600 focus:border-green-500 disabled:opacity-60";
-const label = "mb-2 block text-sm font-medium text-zinc-300";
-const hint = "mt-1 text-xs text-zinc-500";
-const errorText = "mt-1 text-xs text-red-400";
-
 export default function SettingsForm({ defaults, readOnly }: Props) {
   const [state, formAction, pending] = useActionState(updateSettings, {} as SettingsState);
   const fe = state.fieldErrors ?? {};
-
-  const field = (
-    name: keyof Props["defaults"],
-    text: string,
-    opts: { placeholder?: string; dir?: "ltr"; hint?: string; type?: string } = {},
-  ) => (
-    <div>
-      <label htmlFor={name} className={label}>
-        {text}
-      </label>
-      <input
-        id={name}
-        name={name}
-        type={opts.type ?? "text"}
-        dir={opts.dir}
-        disabled={readOnly}
-        defaultValue={defaults[name] ?? ""}
-        placeholder={opts.placeholder}
-        className={input}
-      />
-      {opts.hint && <p className={hint}>{opts.hint}</p>}
-      {fe[name]?.map((m) => (
-        <p key={m} className={errorText}>
-          {m}
-        </p>
-      ))}
-    </div>
-  );
 
   return (
     <form action={formAction} className="space-y-8">
       <div className="space-y-5">
         <h3 className="text-sm font-bold text-green-400">العنوان والتواصل</h3>
-        {field("city", "المدينة", { placeholder: "مثال: الإسكندرية" })}
-        {field("address", "عنوان المنشأة", {
-          placeholder: "مثال: شارع ... بجوار ...",
-          hint: "بيظهر للعميل في صفحة الحجز.",
-        })}
-        {field("phone", "رقم التواصل", {
-          dir: "ltr",
-          type: "tel",
-          placeholder: "01xxxxxxxxx",
-          hint: "بيظهر للعميل لو احتاج يتواصل معاك بخصوص الحجز.",
-        })}
+
+        <FormInput
+          name="city"
+          label="المدينة"
+          value={defaults.city}
+          error={fe.city}
+          disabled={readOnly}
+          placeholder="مثال: الإسكندرية"
+        />
+
+        <FormInput
+          name="address"
+          label="عنوان المنشأة"
+          value={defaults.address}
+          error={fe.address}
+          disabled={readOnly}
+          placeholder="مثال: شارع ... بجوار ..."
+          hint="بيظهر للعميل في صفحة الحجز."
+        />
+
+        <FormInput
+          name="phone"
+          label="رقم التواصل"
+          value={defaults.phone}
+          error={fe.phone}
+          disabled={readOnly}
+          dir="ltr"
+          type="tel"
+          placeholder="01xxxxxxxxx"
+        />
       </div>
 
       <div className="space-y-5">
@@ -76,20 +62,38 @@ export default function SettingsForm({ defaults, readOnly }: Props) {
           العميل بيحوّل 25% من سعر الحجز على واحد من الأرقام دي. أضف رقم واحد على
           الأقل، وأي رقم تسيبه فاضي مش هيظهر للعميل.
         </p>
-        {field("instapayNumber", "إنستا باي", {
-          dir: "ltr",
-          placeholder: "01xxxxxxxxx أو name@instapay",
-        })}
-        {field("vodafoneCashNumber", "فودافون كاش", {
-          dir: "ltr",
-          type: "tel",
-          placeholder: "010xxxxxxxx",
-        })}
-        {field("orangeCashNumber", "أورانج كاش", {
-          dir: "ltr",
-          type: "tel",
-          placeholder: "012xxxxxxxx",
-        })}
+
+        <FormInput
+          name="instapayNumber"
+          label="إنستا باي"
+          value={defaults.instapayNumber}
+          error={fe.instapayNumber}
+          disabled={readOnly}
+          dir="ltr"
+          placeholder="01xxxxxxxxx أو name@instapay"
+        />
+
+        <FormInput
+          name="vodafoneCashNumber"
+          label="فودافون كاش"
+          value={defaults.vodafoneCashNumber}
+          error={fe.vodafoneCashNumber}
+          disabled={readOnly}
+          dir="ltr"
+          type="tel"
+          placeholder="010xxxxxxxx"
+        />
+
+        <FormInput
+          name="orangeCashNumber"
+          label="أورانج كاش"
+          value={defaults.orangeCashNumber}
+          error={fe.orangeCashNumber}
+          disabled={readOnly}
+          dir="ltr"
+          type="tel"
+          placeholder="012xxxxxxxx"
+        />
       </div>
 
       {state.error && (

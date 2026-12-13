@@ -2,6 +2,7 @@
 
 import { Prisma } from "@/generated/prisma/client";
 import { authOptions } from "@/lib/auth"; // عدّل المسار لو مختلف
+import { addCash } from "@/lib/payments/service";
 import { calcPrice, depositOf, type PriceRule } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 import { requireActivePage } from "@/lib/tenant-guards";
@@ -94,47 +95,14 @@ export async function collectCash(
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
-      const b = await tx.booking.findFirst({
-        where: { id: bookingId, tenantId },
-      });
-      if (!b) throw new Error("NOT_FOUND");
-      if (b.status === "CANCELLED") throw new Error("CANCELLED");
-
-      const remaining = b.totalPrice.minus(b.paidAmount);
-      if (new Prisma.Decimal(amount).gt(remaining)) throw new Error("TOO_MUCH");
-
-      await tx.payment.create({
-        data: {
-          tenantId,
-          bookingId,
-          kind: "PAYMENT",
-          method: "CASH",
-          status: "SUCCEEDED",
-          amount: new Prisma.Decimal(amount),
-          receivedById: userId,
-          note: "تحصيل كاش في الملعب",
-        },
-      });
-
-      const updated = await tx.booking.update({
-        where: { id: bookingId },
-        data: { paidAmount: { increment: new Prisma.Decimal(amount) } },
-      });
-
-      const fullyPaid = updated.paidAmount.gte(updated.totalPrice);
-      const depositPaid = updated.paidAmount.gte(updated.depositAmount);
-
-      await tx.booking.update({
-        where: { id: bookingId },
-        data: {
-          paymentStatus: fullyPaid ? "PAID" : "PARTIAL",
-          ...(updated.status === "PENDING" && depositPaid
-            ? { status: "CONFIRMED", holdExpiresAt: null }
-            : {}),
-        },
-      });
-    });
+    await prisma.$transaction((tx) =>
+      addCash(tx, {
+        tenantId,
+        bookingId,
+        amount: new Prisma.Decimal(amount.toFixed(2)),
+        userId,
+      }),
+    );
   } catch (e) {
     const code = e instanceof Error ? e.message : "";
     if (code === "CANCELLED") return { error: "الحجز ملغي." };

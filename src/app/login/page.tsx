@@ -1,13 +1,12 @@
 "use client";
 
 import SiteHeader from "@/components/site-header";
+import { Button } from "@/components/ui/button";
+import FormInput from "@/components/ui/form-input";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-
-const inputClass =
-  "w-full rounded-xl border border-white/10 bg-[#080f0c] px-4 py-3 text-white outline-none placeholder:text-zinc-600 focus:border-green-500";
 
 function LoginForm() {
   const router = useRouter();
@@ -60,43 +59,27 @@ function LoginForm() {
           )}
 
           <form action={handleSubmit} className="mt-6 space-y-5">
-            <div>
-              <label
-                htmlFor="email"
-                className="mb-2 block text-sm font-medium text-zinc-300"
-              >
-                البريد الإلكتروني
-              </label>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                dir="ltr"
-                required
-                autoComplete="email"
-                placeholder="name@example.com"
-                className={inputClass}
-              />
-            </div>
+            <FormInput
+              label="البريد الإلكتروني"
+              id="email"
+              name="email"
+              type="email"
+              dir="ltr"
+              required
+              autoComplete="email"
+              placeholder="name@example.com"
+            />
 
-            <div>
-              <label
-                htmlFor="password"
-                className="mb-2 block text-sm font-medium text-zinc-300"
-              >
-                كلمة المرور
-              </label>
-              <input
-                id="password"
-                name="password"
-                type="password"
-                dir="ltr"
-                required
-                autoComplete="current-password"
-                placeholder="••••••••"
-                className={inputClass}
-              />
-            </div>
+            <FormInput
+              label="كلمة المرور"
+              id="password"
+              name="password"
+              type="password"
+              dir="ltr"
+              required
+              autoComplete="current-password"
+              placeholder="••••••••"
+            />
 
             {error && (
               <p className="rounded-xl bg-red-500/10 p-4 text-sm text-red-400">
@@ -104,13 +87,15 @@ function LoginForm() {
               </p>
             )}
 
-            <button
+            <Button
               type="submit"
+              variant="solid"
+              size="xl"
               disabled={pending}
-              className="w-full cursor-pointer rounded-xl bg-green-500 py-4 font-bold text-black transition hover:bg-green-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full sm:w-auto"
             >
               {pending ? "جاري الدخول..." : "دخول"}
-            </button>
+            </Button>
           </form>
 
           <div className="mt-6 border-t border-white/10 pt-6 text-center text-sm text-zinc-400">

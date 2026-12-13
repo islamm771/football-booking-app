@@ -1,6 +1,6 @@
 
-import { Button } from "@/components/admin/button";
 import DataTable from "@/components/admin/data-table";
+import { Button } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";

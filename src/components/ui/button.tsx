@@ -1,11 +1,20 @@
 
 import { cn } from "@/lib/utils";
-import { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes } from "react";
 
-type ButtonVariant = "primary" | "danger" | "secondary" | "success" | "search";
+type ButtonVariant =
+  | "primary"
+  | "danger"
+  | "secondary"
+  | "success"
+  | "search"
+  | "solid";
+
+type ButtonSize = "sm" | "md" | "lg" | "xl";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
+  size?: ButtonSize;
 }
 
 const variants: Record<ButtonVariant, string> = {
@@ -14,10 +23,19 @@ const variants: Record<ButtonVariant, string> = {
   secondary: "bg-zinc-800 text-zinc-200 hover:bg-zinc-600",
   success: "bg-green-500/10 text-green-400 hover:bg-green-500/20",
   search: "bg-white text-black hover:bg-zinc-200",
+  solid: "bg-green-500 text-black hover:bg-green-400",
+};
+
+const sizes: Record<ButtonSize, string> = {
+  sm: "px-3 py-1.5 text-xs rounded-md",
+  md: "px-4 py-2 text-sm rounded-lg",
+  lg: "px-5 py-2.5 text-sm rounded-xl",
+  xl: "px-6 py-3 text-base rounded-xl",
 };
 
 export function Button({
   variant = "primary",
+  size = "md",
   className,
   children,
   ...props
@@ -25,9 +43,10 @@ export function Button({
   return (
     <button
       className={cn(
-        "rounded-lg px-4 py-2 text-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+        "cursor-pointer font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         variants[variant],
-        className
+        sizes[size],
+        className,
       )}
       {...props}
     >

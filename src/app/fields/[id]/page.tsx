@@ -1,19 +1,10 @@
 
+import { days } from "@/lib/data";
+import { getFieldById } from "@/lib/fields/queries";
 import { getMapEmbedUrl } from "@/lib/maps";
-import { prisma } from "@/lib/prisma";
 import { formatMinutes } from "@/lib/utils";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-
-const days = [
-  "الأحد",
-  "الإثنين",
-  "الثلاثاء",
-  "الأربعاء",
-  "الخميس",
-  "الجمعة",
-  "السبت",
-];
 
 type FieldPageProps = {
   params: Promise<{ id: string }>;
@@ -24,40 +15,7 @@ export default async function FieldDetailsPage({
 }: FieldPageProps) {
   const { id } = await params;
 
-  const field = await prisma.field.findFirst({
-    where: {
-      id,
-      isActive: true,
-      tenant: {
-        is: {
-          status: "ACTIVE",
-        },
-      },
-    },
-    select: {
-      id: true,
-      name: true,
-      type: true,
-      attributes: true,
-      minDurationMinutes: true,
-      durationStepMinutes: true,
-      tenant: {
-        select: {
-          name: true,
-          city: true,
-          address: true,
-          phone: true,
-        },
-      },
-      availabilityRules: {
-        orderBy: {
-          dayOfWeek: "asc",
-        },
-      },
-      address: true,
-      mapsUrl: true,
-    },
-  });
+  const field = await getFieldById(id);
 
   if (!field) notFound();
 

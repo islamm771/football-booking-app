@@ -1,7 +1,7 @@
 
 import Link from "next/link";
 import { ReactNode } from "react";
-import { Button } from "./button";
+import { Button } from "../ui/button";
 
 type AdminFiltersProps = {
   action: string;

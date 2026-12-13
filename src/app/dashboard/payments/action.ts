@@ -2,6 +2,7 @@
 
 import { authOptions } from "@/lib/auth"; // عدّل المسار لو مختلف
 import { notifyCustomerConfirmed } from "@/lib/notifications";
+import { confirmTransfer, rejectTransfer } from "@/lib/payments/service";
 import { prisma } from "@/lib/prisma";
 import { requireActivePage } from "@/lib/tenant-guards";
 import { getServerSession } from "next-auth";
@@ -23,62 +24,16 @@ export async function reviewPayment(
 
   try {
     await prisma.$transaction(async (tx) => {
-      const pay = await tx.payment.findFirst({
-        where: { id: paymentId, tenantId, kind: "PAYMENT", status: "PENDING" },
-        include: { booking: true },
-      });
-
-      if (!pay) throw new Error("NOT_FOUND");
-
       if (action === "reject") {
-        await tx.payment.update({
-          where: { id: pay.id },
-          data: { status: "FAILED", receivedById: userId },
-        });
-
-        if (pay.booking.status === "PENDING") {
-          await tx.booking.update({
-            where: { id: pay.bookingId },
-            data: {
-              status: "CANCELLED",
-              cancelledAt: new Date(),
-              cancelledById: userId,
-              cancelReason: "تم رفض التحويل",
-              holdExpiresAt: null,
-            },
-          });
-        }
+        await rejectTransfer(tx, { tenantId, paymentId, userId });
         return;
       }
 
-      // ───── تأكيد ─────
-      if (pay.booking.status === "CANCELLED") throw new Error("CANCELLED");
-
-      await tx.payment.update({
-        where: { id: pay.id },
-        data: { status: "SUCCEEDED", receivedById: userId, paidAt: new Date() },
-      });
-
-      const b = await tx.booking.update({
-        where: { id: pay.bookingId },
-        data: { paidAmount: { increment: pay.amount } },
-      });
-
-      const fullyPaid = b.paidAmount.gte(b.totalPrice);
-      const depositPaid = b.paidAmount.gte(b.depositAmount);
-
-      await tx.booking.update({
-        where: { id: b.id },
-        data: {
-          paymentStatus: fullyPaid ? "PAID" : "PARTIAL",
-          ...(b.status === "PENDING" && depositPaid
-            ? { status: "CONFIRMED", holdExpiresAt: null }
-            : {}),
-        },
-      });
+      // ───── تأكيد (ذرّي: مرة واحدة بس، ومش بيعدّي إجمالي الحجز) ─────
+      const res = await confirmTransfer(tx, { tenantId, paymentId, userId });
 
       // ② هنا بنسجّل إن الحجز اتأكد
-      confirmedBookingId = b.id;
+      confirmedBookingId = res.bookingId;
     });
   } catch (e) {
     const code = e instanceof Error ? e.message : "";
@@ -90,6 +45,12 @@ export async function reviewPayment(
       return {
         error:
           "الحجز اتلغى (المهلة خلصت أو الميعاد اتحجز). كلّم العميل ورجّعله فلوسه.",
+      };
+    }
+    if (code === "TOO_MUCH") {
+      return {
+        error:
+          "المبلغ ده هيعدّي إجمالي الحجز (غالبًا اتحصّل جزء منه كاش). راجع الحجز بدل ما تأكد التحويل.",
       };
     }
     console.error("reviewPayment error:", e);

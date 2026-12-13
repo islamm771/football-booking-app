@@ -19,6 +19,9 @@ type TransferMethod = (typeof TRANSFER_METHODS)[number];
 
 const REVIEW_WINDOW_MS = 12 * 60 * 60 * 1000; // مهلة مراجعة صاحب الملعب
 
+// أقصى عدد حجوزات مستنية مراجعة لنفس رقم الموبايل في نفس المنشأة (حماية من قفل المواعيد)
+const MAX_OPEN_HOLDS_PER_PHONE = 2;
+
 function normalizePhone(input: string) {
   const arabic = "٠١٢٣٤٥٦٧٨٩";
   let d = input
@@ -154,6 +157,11 @@ export async function createOnlineBooking(
 
       if (!availability) throw new Error("OUTSIDE_WORKING_HOURS");
 
+      // البداية لازم تبقى على خطوة الملعب من وقت الفتح (الواجهة بتعمل كده، والسيرفر لازم يتأكد)
+      if ((startMin - availability.opensAtMin) % field.durationStepMinutes !== 0) {
+        throw new Error("INVALID_START");
+      }
+
       const startsAt = getZonedDateTimeUtc(
         date,
         startMin,
@@ -180,6 +188,17 @@ export async function createOnlineBooking(
           cancelReason: "انتهت مهلة مراجعة المقدم",
         },
       });
+
+      const openHolds = await tx.booking.count({
+        where: {
+          tenantId: field.tenantId,
+          source: "ONLINE",
+          status: "PENDING",
+          OR: [{ holdExpiresAt: null }, { holdExpiresAt: { gt: now } }],
+          customer: { is: { phone: customerPhone } },
+        },
+      });
+      if (openHolds >= MAX_OPEN_HOLDS_PER_PHONE) throw new Error("TOO_MANY_HOLDS");
 
       const conflict = await tx.booking.findFirst({
         where: {
@@ -248,7 +267,7 @@ export async function createOnlineBooking(
             phone: customerPhone,
           },
         },
-        update: { name: customerName },
+        update: {}, // مش بنغيّر اسم عميل موجود بناءً على طلب عام
         create: {
           tenantId: field.tenantId,
           name: customerName,
@@ -315,6 +334,9 @@ export async function createOnlineBooking(
         BOOKING_CONFLICT: "الموعد تم حجزه بالفعل، اختار موعد تاني.",
         PRICE_NOT_FOUND: "السعر غير محدد لهذا الموعد.",
         DUPLICATE_REF: "رقم العملية ده مستخدم قبل كده.",
+        INVALID_START: "وقت البداية غير صحيح، اختار من المواعيد المتاحة.",
+        TOO_MANY_HOLDS:
+          "عندك حجوزات مستنية مراجعة التحويل. استنى لما تتأكد أو تتلغي قبل ما تحجز تاني.",
       };
 
       if (messages[error.message]) {

@@ -1,189 +1,50 @@
 "use client";
 
 import {
-  createOnlineBooking,
-  type BookingActionState,
-} from "@/app/fields/[id]/book/actions";
-import {
-  DEPOSIT_PERCENT,
-  calcPrice,
-  depositOf,
-  type PriceRule,
-} from "@/lib/pricing";
-import { formatDuration, formatTime } from "@/lib/utils";
-import { useRouter } from "next/navigation";
-import { useActionState, useMemo, useState } from "react";
-
-type Method = "INSTAPAY" | "VODAFONE_CASH" | "ORANGE_CASH";
-
-type AvailabilityRule = {
-  id: string;
-  opensAtMin: number;
-  closesAtMin: number;
-};
-
-type Props = {
-  fieldId: string;
-  selectedDate: string;
-  dayOfWeek: number;
-  nowMin: number;
-  rules: AvailabilityRule[];
-  minDurationMinutes: number;
-  durationStepMinutes: number;
-  bookedIntervals: { startMin: number; endMin: number }[];
-  priceRules: PriceRule[];
-  fallbackPrice: number | null;
-  instapayNumber: string | null;
-  vodafoneCashNumber: string | null;
-  orangeCashNumber: string | null;
-};
-
-const initialState: BookingActionState = {};
+  useBookingTimeSelector,
+  type BookingTimeSelectorProps,
+} from "@/hooks/use-booking-time-selector";
+import { DEPOSIT_PERCENT } from "@/lib/pricing";
+import { egp, formatDuration, formatTime } from "@/lib/utils";
 
 const inputClass =
   "w-full rounded-xl border border-white/10 bg-gray-900 p-3 text-white outline-none focus:border-green-500";
 
-const egp = (n: number) => `${n.toLocaleString("ar-EG")} جنيه`;
+export default function BookingTimeSelector(props: BookingTimeSelectorProps) {
+  const { fieldId, selectedDate } = props;
+  const {
+    state,
+    formAction,
+    pending,
 
-export default function BookingTimeSelector({
-  fieldId,
-  selectedDate,
-  dayOfWeek,
-  nowMin,
-  rules,
-  minDurationMinutes,
-  durationStepMinutes,
-  bookedIntervals,
-  priceRules,
-  fallbackPrice,
-  instapayNumber,
-  vodafoneCashNumber,
-  orangeCashNumber,
-}: Props) {
-  const router = useRouter();
-  const [state, formAction, pending] = useActionState(
-    createOnlineBooking,
-    initialState,
-  );
-
-  const [step, setStep] = useState(1);
-  const [startTime, setStartTime] = useState<number | "">("");
-  const [duration, setDuration] = useState(minDurationMinutes);
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<Method | "">("");
-  const [transactionRef, setTransactionRef] = useState("");
-  const [copied, setCopied] = useState(false);
-
-  // طرق الدفع المتاحة = اللي صاحب الملعب ضاف ليها رقم
-  const methods = useMemo(
-    () =>
-      [
-        { value: "INSTAPAY", label: "إنستا باي", number: instapayNumber },
-        { value: "VODAFONE_CASH", label: "فودافون كاش", number: vodafoneCashNumber },
-        { value: "ORANGE_CASH", label: "أورانج كاش", number: orangeCashNumber },
-      ].filter(
-        (m): m is { value: Method; label: string; number: string } =>
-          !!m.number,
-      ),
-    [instapayNumber, vodafoneCashNumber, orangeCashNumber],
-  );
-
-  const selectedMethod = methods.find((m) => m.value === paymentMethod);
-
-  const startOptions = useMemo(() => {
-    return rules.flatMap((rule) => {
-      const options: { value: number; ruleId: string }[] = [];
-
-      for (
-        let time = rule.opensAtMin;
-        time + minDurationMinutes <= rule.closesAtMin;
-        time += durationStepMinutes
-      ) {
-        if (time <= nowMin) continue; // الوقت عدّى
-
-        const hasConflict = bookedIntervals.some(
-          (b) => time < b.endMin && time + minDurationMinutes > b.startMin,
-        );
-
-        if (!hasConflict) options.push({ value: time, ruleId: rule.id });
-      }
-
-      return options;
-    });
-  }, [rules, minDurationMinutes, durationStepMinutes, bookedIntervals, nowMin]);
-
-  const selectedRule = rules.find(
-    (rule) =>
-      startTime !== "" &&
-      startTime >= rule.opensAtMin &&
-      startTime + minDurationMinutes <= rule.closesAtMin,
-  );
-
-  const durationOptions = useMemo(() => {
-    if (!selectedRule || startTime === "") return [];
-
-    const options: number[] = [];
-    const maxDuration = selectedRule.closesAtMin - startTime;
-
-    for (
-      let minutes = minDurationMinutes;
-      minutes <= maxDuration;
-      minutes += durationStepMinutes
-    ) {
-      const hasConflict = bookedIntervals.some(
-        (b) => startTime < b.endMin && startTime + minutes > b.startMin,
-      );
-
-      if (hasConflict) break; // أي مدة أطول هتتقاطع كمان
-      options.push(minutes);
-    }
-
-    return options;
-  }, [
-    selectedRule,
+    step,
+    setStep,
     startTime,
-    minDurationMinutes,
-    durationStepMinutes,
-    bookedIntervals,
-  ]);
+    setDuration,
+    customerName,
+    setCustomerName,
+    customerPhone,
+    setCustomerPhone,
+    paymentMethod,
+    transactionRef,
+    setTransactionRef,
+    copied,
 
-  const validDuration = durationOptions.includes(duration)
-    ? duration
-    : (durationOptions[0] ?? 0);
+    methods,
+    selectedMethod,
+    startOptions,
+    durationOptions,
+    validDuration,
+    endTime,
+    total,
+    deposit,
+    phoneOk,
 
-  const endTime =
-    startTime !== "" && validDuration > 0 ? startTime + validDuration : null;
-
-  const total =
-    startTime !== "" && validDuration > 0
-      ? calcPrice(
-        priceRules,
-        fieldId,
-        dayOfWeek,
-        startTime,
-        validDuration,
-        fallbackPrice,
-      )
-      : null;
-
-  const deposit = total != null ? depositOf(total) : null;
-
-  const phoneOk = /^01[0125]\d{8}$/.test(
-    customerPhone
-      .replace(/[٠-٩]/g, (c) => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
-      .replace(/\D/g, ""),
-  );
-
-  async function copyNumber(n: string) {
-    try {
-      await navigator.clipboard.writeText(n);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
-    }
-  }
+    handleStartTimeChange,
+    handlePaymentMethodChange,
+    copyNumber,
+    refreshAvailability,
+  } = useBookingTimeSelector(props);
 
   // ───────── بعد نجاح الحجز ─────────
   if (state.bookingId) {
@@ -260,12 +121,7 @@ export default function BookingTimeSelector({
               </label>
               <select
                 value={startTime}
-                onChange={(e) => {
-                  setStartTime(
-                    e.target.value === "" ? "" : Number(e.target.value),
-                  );
-                  setDuration(minDurationMinutes);
-                }}
+                onChange={(e) => handleStartTimeChange(e.target.value)}
                 disabled={!startOptions.length}
                 className={inputClass}
               >
@@ -462,10 +318,7 @@ export default function BookingTimeSelector({
                     <button
                       key={method.value}
                       type="button"
-                      onClick={() => {
-                        setPaymentMethod(method.value);
-                        setTransactionRef("");
-                      }}
+                      onClick={() => handlePaymentMethodChange(method.value)}
                       className={`rounded-xl border p-4 text-sm font-bold transition ${paymentMethod === method.value
                         ? "border-green-500 bg-green-500/10 text-green-400"
                         : "border-white/10 bg-gray-900 text-gray-300"
@@ -522,11 +375,7 @@ export default function BookingTimeSelector({
               <p>{state.error}</p>
               <button
                 type="button"
-                onClick={() => {
-                  router.refresh();
-                  setStartTime("");
-                  setStep(1);
-                }}
+                onClick={refreshAvailability}
                 className="rounded-lg border border-red-400/40 px-3 py-1 text-xs hover:bg-red-500/10"
               >
                 حدّث المواعيد واختار تاني

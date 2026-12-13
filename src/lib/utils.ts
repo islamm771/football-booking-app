@@ -5,7 +5,6 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-
 export function formatTime(minutes: number) {
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
@@ -31,6 +30,12 @@ export function formatMinutes(minutes: number) {
   return `${formattedHours}:${String(mins).padStart(2, "0")} ${period}${nextDay}`;
 }
 
+export const timeFmt = (date: Date,timezone: string) =>
+    date.toLocaleTimeString("ar-EG", {
+      timeZone: timezone,
+      hour: "numeric",
+      minute: "2-digit",
+    });
 
 export function formatDuration(minutes: number) {
   const hours = Math.floor(minutes / 60);
@@ -45,8 +50,6 @@ export function formatDuration(minutes: number) {
   return `${hours} ساعة ونصف`;
 
 }
-
-
 
 export function getLocalDate(date: Date, timezone: string) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -127,3 +130,6 @@ export function getZonedDateTimeUtc(
 
   return new Date(result);
 }
+
+
+export const egp = (n: number) => `${n.toLocaleString("ar-EG")} جنيه`;

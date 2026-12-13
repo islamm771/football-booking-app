@@ -22,3 +22,41 @@ export async function getField(tenantId: string, id: string) {
     },
   });
 }
+
+
+export async function getFieldById(id: string) { 
+  return await prisma.field.findFirst({
+    where: {
+      id,
+      isActive: true,
+      tenant: {
+        is: {
+          status: "ACTIVE",
+        },
+      },
+    },
+    select: {
+      id: true,
+      name: true,
+      type: true,
+      attributes: true,
+      minDurationMinutes: true,
+      durationStepMinutes: true,
+      tenant: {
+        select: {
+          name: true,
+          city: true,
+          address: true,
+          phone: true,
+        },
+      },
+      availabilityRules: {
+        orderBy: {
+          dayOfWeek: "asc",
+        },
+      },
+      address: true,
+      mapsUrl: true,
+    },
+  });
+}

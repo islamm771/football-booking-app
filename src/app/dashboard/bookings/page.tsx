@@ -1,26 +1,16 @@
 
 import BookingCard from "@/components/dashboard/booking-card";
 import ManualBookingForm from "@/components/dashboard/manual-booking-form";
+import { Button } from "@/components/ui/button";
+import { days } from "@/lib/data";
 import { prisma } from "@/lib/prisma";
 import { requireTenantUser } from "@/lib/tenant";
-import { getLocalDate, getZonedDateTimeUtc, isValidDate } from "@/lib/utils";
+import { egp, getLocalDate, getZonedDateTimeUtc, isValidDate, timeFmt } from "@/lib/utils";
 import Link from "next/link";
 
 type Props = {
   searchParams: Promise<{ date?: string }>;
 };
-
-const dayNames = [
-  "الأحد",
-  "الإثنين",
-  "الثلاثاء",
-  "الأربعاء",
-  "الخميس",
-  "الجمعة",
-  "السبت",
-];
-
-const egp = (n: number) => `${n.toLocaleString("ar-EG")} جنيه`;
 
 function shiftDay(dateStr: string, delta: number) {
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -46,6 +36,7 @@ export default async function BookingsPage({ searchParams }: Props) {
   const selected = date && isValidDate(date) ? date : today;
 
   const dayStart = getZonedDateTimeUtc(selected, 0, tenant.timezone);
+
   const dayEnd = getZonedDateTimeUtc(
     shiftDay(selected, 1),
     0,
@@ -85,16 +76,9 @@ export default async function BookingsPage({ searchParams }: Props) {
     }),
   ]);
 
-  const timeFmt = (date: Date) =>
-    date.toLocaleTimeString("ar-EG", {
-      timeZone: tenant.timezone,
-      hour: "numeric",
-      minute: "2-digit",
-    });
-
   const [y, m, d] = selected.split("-").map(Number);
 
-  const dayName = dayNames[
+  const dayName = days[
     new Date(Date.UTC(y, m - 1, d)).getUTCDay()
   ];
 
@@ -106,7 +90,6 @@ export default async function BookingsPage({ searchParams }: Props) {
     .reduce((sum, b) => sum + Number(b.totalPrice), 0);
 
   const navBtn = "rounded-xl border border-white/10 px-4 py-2.5 text-sm font-bold text-zinc-300 transition hover:bg-white/5 hover:text-white";
-
 
   return (
     <section className="space-y-6">
@@ -151,9 +134,13 @@ export default async function BookingsPage({ searchParams }: Props) {
           className="rounded-xl border border-white/10 bg-[#111b15] px-4 py-2.5 text-sm text-white outline-none scheme-dark focus:border-green-500"
         />
 
-        <button className="cursor-pointer rounded-xl bg-green-500 px-4 py-2.5 text-sm font-bold text-black hover:bg-green-400">
+        <Button
+          type="button"
+          variant="solid"
+          size="lg"
+        >
           عرض
-        </button>
+        </Button>
       </form>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -209,7 +196,7 @@ export default async function BookingsPage({ searchParams }: Props) {
               >
                 <span>
                   {booking.customer?.name ?? "—"} • {booking.field.name} •{" "}
-                  {timeFmt(booking.startsAt)} - {timeFmt(booking.endsAt)}
+                  {timeFmt(booking.startsAt, tenant.timezone)} - {timeFmt(booking.endsAt, tenant.timezone)}
                 </span>
 
                 <span className="text-xs text-zinc-500">

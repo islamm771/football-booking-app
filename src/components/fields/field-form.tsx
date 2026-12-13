@@ -2,6 +2,7 @@
 
 import type { FormState } from "@/lib/fields/schemas";
 import { useActionState } from "react";
+import FormInput from "../ui/form-input";
 
 type Props = {
   action: (prev: FormState, formData: FormData) => Promise<FormState>;
@@ -21,7 +22,6 @@ type Props = {
 const input =
   "w-full rounded-xl border border-white/10 bg-[#080f0c] px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-600 focus:border-green-500";
 const label = "mb-2 block text-sm font-medium text-zinc-300";
-const hint = "mt-1 text-xs text-zinc-500";
 const errorText = "mt-1 text-xs text-red-400";
 
 export default function FieldForm({ action, submitLabel, defaults }: Props) {
@@ -30,68 +30,39 @@ export default function FieldForm({ action, submitLabel, defaults }: Props) {
 
   return (
     <form action={formAction} className="space-y-5">
-      <div>
-        <label htmlFor="name" className={label}>
-          اسم الملعب
-        </label>
-        <input
-          id="name"
-          name="name"
-          defaultValue={defaults?.name}
-          className={input}
-          required
-        />
-        {fe.name?.map((m) => (
-          <p key={m} className={errorText}>
-            {m}
-          </p>
-        ))}
-      </div>
+      <FormInput
+        label="اسم الملعب"
+        name="name"
+        value={defaults?.name}
+        placeholder="مثال: ملعب 1"
+        error={fe.name}
+        required
+      />
 
-      <div>
-        <label htmlFor="type" className={label}>
-          النوع (اختياري)
-        </label>
-        <input
-          id="type"
-          name="type"
-          defaultValue={defaults?.type ?? ""}
-          placeholder="مثال: خماسي، سباعي، ملعب 1..."
-          className={input}
-        />
-        <p className={hint}>نص حر، اكتب أي تسمية تناسب منشأتك.</p>
-        {fe.type?.map((m) => (
-          <p key={m} className={errorText}>
-            {m}
-          </p>
-        ))}
-      </div>
 
-      <div>
-        <label htmlFor="pricePerHour" className={label}>
-          سعر الساعة
-        </label>
-        <input
-          id="pricePerHour"
-          name="pricePerHour"
-          type="number"
-          min={1}
-          step="0.01"
-          dir="ltr"
-          defaultValue={defaults?.pricePerHour ?? ""}
-          placeholder="180"
-          className={input}
-          required
-        />
-        <p className={hint}>
-          السعر الأساسي في أي وقت، وتقدر تضيف أسعار مختلفة حسب اليوم والوقت.
-        </p>
-        {fe.pricePerHour?.map((m) => (
-          <p key={m} className={errorText}>
-            {m}
-          </p>
-        ))}
-      </div>
+      <FormInput
+        label="النوع (اختياري)"
+        name="type"
+        value={defaults?.type}
+        placeholder="مثال: خماسي، سباعي..."
+        hint="نص حر، اكتب أي تسمية تناسب منشأتك."
+        error={fe.type}
+      />
+
+
+      <FormInput
+        label="سعر الساعة"
+        name="pricePerHour"
+        type="number"
+        min={1}
+        step="0.01"
+        dir="ltr"
+        value={defaults?.pricePerHour}
+        placeholder="180"
+        hint="السعر الأساسي في أي وقت، وتقدر تضيف أسعار مختلفة حسب اليوم والوقت."
+        error={fe.pricePerHour}
+        required
+      />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -115,64 +86,36 @@ export default function FieldForm({ action, submitLabel, defaults }: Props) {
           ))}
         </div>
 
-        <div>
-          <label htmlFor="minDurationMinutes" className={label}>
-            أقل مدة حجز (دقيقة)
-          </label>
-          <input
-            id="minDurationMinutes"
-            name="minDurationMinutes"
-            type="number"
-            min={30}
-            max={480}
-            step={15}
-            dir="ltr"
-            defaultValue={defaults?.minDurationMinutes ?? 60}
-            className={input}
-          />
-          {fe.minDurationMinutes?.map((m) => (
-            <p key={m} className={errorText}>
-              {m}
-            </p>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <label htmlFor="address" className={label}>
-          عنوان الملعب
-        </label>
-        <input
-          id="address"
-          name="address"
-          defaultValue={defaults?.address ?? ""}
-          placeholder="مثال: شارع ... بجوار ..."
-          className={input}
-        />
-        {fe.address?.map((m) => (
-          <p key={m} className={errorText}>{m}</p>
-        ))}
-      </div>
-
-      <div>
-        <label htmlFor="mapsUrl" className={label}>
-          رابط الموقع على جوجل ماب (اختياري)
-        </label>
-        <input
-          id="mapsUrl"
-          name="mapsUrl"
+        <FormInput
+          label="أقل مدة حجز (دقيقة)"
+          name="minDurationMinutes"
+          type="number"
+          min={30}
+          max={480}
+          step={15}
           dir="ltr"
-          defaultValue={defaults?.mapsUrl ?? ""}
-          placeholder="https://maps.app.goo.gl/..."
-          className={input}
+          value={String(defaults?.minDurationMinutes ?? 60)}
+          error={fe.minDurationMinutes}
         />
-        <p className={hint}>
-          افتح الملعب على جوجل ماب، اضغط "مشاركة"، وانسخ الرابط هنا.
-        </p>
-        {fe.mapsUrl?.map((m) => (
-          <p key={m} className={errorText}>{m}</p>
-        ))}
       </div>
+
+      <FormInput
+        label="عنوان الملعب"
+        name="address"
+        value={defaults?.address}
+        placeholder="مثال: شارع ... بجوار ..."
+        error={fe.address}
+      />
+
+      <FormInput
+        label="رابط الموقع على جوجل ماب (اختياري)"
+        name="mapsUrl"
+        dir="ltr"
+        value={defaults?.mapsUrl}
+        placeholder="https://maps.app.goo.gl/..."
+        hint='افتح الملعب على جوجل ماب، اضغط "مشاركة"، وانسخ الرابط هنا.'
+        error={fe.mapsUrl}
+      />
 
       <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-[#080f0c] px-4 py-3 text-sm text-zinc-300">
         <input
