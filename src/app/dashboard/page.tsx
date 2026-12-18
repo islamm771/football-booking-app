@@ -1,3 +1,5 @@
+import { countDebts } from "@/lib/payments/debts";
+import { countOwedRefunds } from "@/lib/payments/owed";
 import { prisma } from "@/lib/prisma";
 import { requireTenantUser } from "@/lib/tenant";
 import { getLocalDate, getZonedDateTimeUtc } from "@/lib/utils";
@@ -25,7 +27,7 @@ export default async function DashboardHome() {
   const dayStart = getZonedDateTimeUtc(today, 0, tenant.timezone);
   const dayEnd = getZonedDateTimeUtc(nextDay(today), 0, tenant.timezone);
 
-  const [todayBookings, pendingPayments, fieldsCount] = await Promise.all([
+  const [todayBookings, pendingPayments, fieldsCount, owedCount, debtsCount] = await Promise.all([
     prisma.booking.count({
       where: {
         tenantId: tenant.id,
@@ -42,6 +44,8 @@ export default async function DashboardHome() {
       },
     }),
     prisma.field.count({ where: { tenantId: tenant.id, isActive: true } }),
+    countOwedRefunds(tenant.id),
+    countDebts(tenant.id),
   ]);
 
   const stats = [
@@ -55,6 +59,12 @@ export default async function DashboardHome() {
       value: pendingPayments,
       href: "/dashboard/payments",
       highlight: pendingPayments > 0,
+    },
+    {
+      label: "فلوس لازم تتردّ",
+      value: owedCount,
+      href: "/dashboard/payments#owed",
+      highlight: owedCount > 0,
     },
     {
       label: "الملاعب المفعّلة",
@@ -72,7 +82,7 @@ export default async function DashboardHome() {
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map((s) => (
           <Link
             key={s.label}
@@ -92,6 +102,36 @@ export default async function DashboardHome() {
           </Link>
         ))}
       </div>
+
+      {owedCount > 0 && (
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-red-500/20 bg-red-500/10 p-5">
+          <p className="text-sm leading-7 text-red-300">
+            فيه {owedCount.toLocaleString("ar-EG")} حجز ملغي وفيه فلوس عميل محتاجة تتردّ
+            أو تتقفل.
+          </p>
+          <Link
+            href="/dashboard/payments#owed"
+            className="shrink-0 rounded-xl bg-red-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-red-400"
+          >
+            افتحها
+          </Link>
+        </div>
+      )}
+
+      {debtsCount > 0 && (
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-yellow-500/20 bg-yellow-500/10 p-5">
+          <p className="text-sm leading-7 text-yellow-300">
+            فيه {debtsCount.toLocaleString("ar-EG")} حجز ميعاده عدّى ولسه عليه متبقي ما
+            اتحصّلش (لم يحضر أو محتاج حسم).
+          </p>
+          <Link
+            href="/dashboard/payments#debts"
+            className="shrink-0 rounded-xl bg-yellow-500 px-4 py-2.5 text-sm font-bold text-black hover:bg-yellow-400"
+          >
+            افتحها
+          </Link>
+        </div>
+      )}
 
       {pendingPayments > 0 && (
         <div className="flex items-center justify-between gap-4 rounded-2xl border border-yellow-500/20 bg-yellow-500/10 p-5">

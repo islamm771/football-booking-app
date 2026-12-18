@@ -1,3 +1,5 @@
+
+import { sendPush } from "@/lib/notifications/push";
 import { prisma } from "@/lib/prisma";
 import { sendTemplate } from "@/lib/whatsapp";
 
@@ -9,7 +11,8 @@ const methodLabels: Record<string, string> = {
   ONLINE: "أونلاين",
 };
 
-const num = (n: unknown) => Number(n).toLocaleString("en-US");
+const num = (n: unknown) =>
+  Number(n).toLocaleString("en-US");
 
 async function load(bookingId: string) {
   return prisma.booking.findUnique({
@@ -18,7 +21,10 @@ async function load(bookingId: string) {
       field: true,
       customer: true,
       tenant: true,
-      payments: { orderBy: { createdAt: "desc" }, take: 1 },
+      payments: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+      },
     },
   });
 }
@@ -39,24 +45,50 @@ function fmtParts(d: Date, tz: string) {
   };
 }
 
-/** صاحب الملعب: فيه حجز وتحويل محتاج تأكيد */
+/** صاحب الملعب: فيه تحويل محتاج تأكيد */
 export async function notifyOwnerNewTransfer(bookingId: string) {
   const b = await load(bookingId);
   if (!b || !b.customer) return;
 
-  // رقم صاحب المنشأة: رقم التواصل، وإلا رقم الـ OWNER
-  let to = b.tenant.phone;
-  if (!to) {
-    const owner = await prisma.user.findFirst({
-      where: { tenantId: b.tenantId, role: "OWNER", phone: { not: null } },
-      select: { phone: true },
-    });
-    to = owner?.phone ?? null;
-  }
-  if (!to) return;
+  const owners = await prisma.user.findMany({
+    where: {
+      tenantId: b.tenantId,
+      role: "OWNER",
+      isActive: true,
+    },
+    select: {
+      id: true,
+      phone: true,
+    },
+  });
 
   const p = b.payments[0];
-  const { date, time } = fmtParts(b.startsAt, b.tenant.timezone);
+  const { date, time } = fmtParts(
+    b.startsAt,
+    b.tenant.timezone,
+  );
+
+  // Web Push لكل أجهزة صاحب الملعب
+  await sendPush(
+    {
+      tenantId: b.tenantId,
+      userId: { in: owners.map((owner) => owner.id) },
+      customerId: null,
+    },
+    {
+      title: "تحويل جديد محتاج مراجعة",
+      body: `${b.customer.name} - ${b.field.name} - ${date} ${time}`,
+      url: "/dashboard/payments",
+      tag: `new-transfer-${b.id}`,
+    },
+  );
+
+  // WhatsApp
+  const to =
+    b.tenant.phone ||
+    owners.find((owner) => owner.phone)?.phone;
+
+  if (!to) return;
 
   await sendTemplate(to, "new_booking_transfer", [
     b.customer.name,
@@ -73,11 +105,37 @@ export async function notifyOwnerNewTransfer(bookingId: string) {
 /** العميل: الحجز اتأكد */
 export async function notifyCustomerConfirmed(bookingId: string) {
   const b = await load(bookingId);
-  if (!b || !b.customer || b.status !== "CONFIRMED") return;
 
-  const { date, time } = fmtParts(b.startsAt, b.tenant.timezone);
-  const remaining = Math.max(0, Number(b.totalPrice) - Number(b.paidAmount));
+  if (!b || !b.customer || b.status !== "CONFIRMED") {
+    return;
+  }
 
+  const { date, time } = fmtParts(
+    b.startsAt,
+    b.tenant.timezone,
+  );
+
+  const remaining = Math.max(
+    0,
+    Number(b.totalPrice) - Number(b.paidAmount),
+  );
+
+  // Web Push لكل أجهزة العميل
+  await sendPush(
+    {
+      tenantId: b.tenantId,
+      customerId: b.customer.id,
+      userId: null,
+    },
+    {
+      title: "تم تأكيد حجزك ⚽",
+      body: `${b.field.name} - ${date} الساعة ${time}`,
+      url: `/bookings/${b.publicToken}`,
+      tag: `booking-confirmed-${b.id}`,
+    },
+  );
+
+  // WhatsApp
   await sendTemplate(b.customer.phone, "booking_confirmed", [
     b.field.name,
     date,

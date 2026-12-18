@@ -21,8 +21,6 @@ export default async function FieldDetailsPage({
 
   const embedUrl = field.mapsUrl ? await getMapEmbedUrl(field.mapsUrl) : null;
 
-  console.log(embedUrl);
-
   return (
     <main dir="rtl" className="min-h-screen bg-[#080f0c] text-white">
       {/* Navbar */}

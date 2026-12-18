@@ -2,7 +2,16 @@
 
 import { Prisma } from "@/generated/prisma/client";
 import { authOptions } from "@/lib/auth"; // عدّل المسار لو مختلف
-import { addCash } from "@/lib/payments/service";
+import { writeAudit } from "@/lib/audit";
+import { isRefundMethod } from "@/lib/payments/methods";
+import {
+  addCash,
+  cancelWithRefund,
+  closeRefundCase as closeCaseInTx,
+  refundBooking as refundInTx,
+  reviveBooking as reviveInTx,
+  type CancelRefund,
+} from "@/lib/payments/service";
 import { calcPrice, depositOf, type PriceRule } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 import { requireActivePage } from "@/lib/tenant-guards";
@@ -38,27 +47,166 @@ function done() {
   revalidatePath("/dashboard");
 }
 
-// ───────────── إلغاء حجز ─────────────
-export async function cancelBooking(bookingId: string): Promise<BookingsState> {
+// ───────────── إلغاء حجز (سبب إلزامي + استرداد اختياري) ─────────────
+export type CancelInput = {
+  reason: string;
+  refund: { mode: "none" | "full" | "partial"; amount?: number; method?: string };
+};
+
+const MONEY_ERRORS: Record<string, string> = {
+  NOT_FOUND: "الحجز غير موجود.",
+  NOT_CANCELLABLE: "الحجز ده مش ممكن يتلغي.",
+  TOO_MUCH: "مبلغ الاسترداد أكبر من المدفوع.",
+  NOTHING_TO_REFUND: "مفيش مبلغ مدفوع يتردّ.",
+};
+
+function moneyError(e: unknown, label: string): BookingsState {
+  const code = e instanceof Error ? e.message : "";
+  if (MONEY_ERRORS[code]) return { error: MONEY_ERRORS[code] };
+  console.error(`${label} error:`, e);
+  return { error: "حصل خطأ. حاول تاني." };
+}
+
+export async function cancelBooking(
+  bookingId: string,
+  input: CancelInput,
+): Promise<BookingsState> {
+  const { tenantId, role } = await requireActivePage();
+  const userId = await currentUserId();
+
+  const reason = String(input?.reason ?? "").trim();
+  if (reason.length < 3) return { error: "اكتب سبب الإلغاء." };
+  if (reason.length > 300) return { error: "سبب الإلغاء طويل (أقصى حد 300 حرف)." };
+
+  const mode = input?.refund?.mode;
+  if (mode !== "none" && mode !== "full" && mode !== "partial") {
+    return { error: "اختار هتسترد فلوس العميل ولا لأ." };
+  }
+
+  let refund: CancelRefund | undefined;
+  if (mode !== "none") {
+    // الفلوس الخارجة من المنشأة لصاحبها بس
+    if (role !== "OWNER") return { error: "تسجيل الاسترداد لصاحب المنشأة بس." };
+
+    const method = input.refund.method;
+    if (!isRefundMethod(method)) return { error: "اختار طريقة الاسترداد." };
+
+    if (mode === "full") {
+      refund = { mode, method };
+    } else {
+      const amount = Number(input.refund.amount);
+      if (!Number.isFinite(amount) || amount <= 0) return { error: "اكتب مبلغ استرداد صحيح." };
+      refund = { mode, amount: new Prisma.Decimal(amount.toFixed(2)), method };
+    }
+  }
+
+  try {
+    await prisma.$transaction((tx) =>
+      cancelWithRefund(tx, {
+        tenantId,
+        bookingId,
+        userId,
+        reason,
+        refund,
+        ownerDecision: role === "OWNER",
+      }),
+    );
+  } catch (e) {
+    return moneyError(e, "cancelBooking");
+  }
+
+  done();
+  return { ok: true };
+}
+
+// ───────────── تسجيل استرداد (لحجز ملغي / بعد الإلغاء) ─────────────
+export async function refundBooking(
+  bookingId: string,
+  input: { amount: number; method: string; note?: string },
+): Promise<BookingsState> {
+  const { tenantId, role } = await requireActivePage();
+  const userId = await currentUserId();
+
+  if (role !== "OWNER") return { error: "تسجيل الاسترداد لصاحب المنشأة بس." };
+  if (!isRefundMethod(input?.method)) return { error: "اختار طريقة الاسترداد." };
+
+  const amount = Number(input.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return { error: "اكتب مبلغ استرداد صحيح." };
+
+  const note = String(input.note ?? "").trim().slice(0, 200) || null;
+
+  try {
+    await prisma.$transaction((tx) =>
+      refundInTx(tx, {
+        tenantId,
+        bookingId,
+        userId,
+        amount: new Prisma.Decimal(amount.toFixed(2)),
+        method: input.method as "CASH",
+        note,
+      }),
+    );
+  } catch (e) {
+    return moneyError(e, "refundBooking");
+  }
+
+  done();
+  return { ok: true };
+}
+
+// ───────────── قفل موضوع فلوس حجز ملغي (من غير استرداد) ─────────────
+export async function closeRefundCase(
+  bookingId: string,
+  note?: string,
+): Promise<BookingsState> {
+  const { tenantId, role } = await requireActivePage();
+  const userId = await currentUserId();
+
+  if (role !== "OWNER") return { error: "قفل الحالة لصاحب المنشأة بس." };
+
+  const cleanNote = String(note ?? "").trim().slice(0, 200) || null;
+
+  try {
+    await prisma.$transaction((tx) =>
+      closeCaseInTx(tx, { tenantId, bookingId, userId, note: cleanNote }),
+    );
+  } catch (e) {
+    if (e instanceof Error && e.message === "NOT_FOUND") {
+      done();
+      return { error: "الحالة دي اتقفلت قبل كده أو الحجز غير موجود." };
+    }
+    return moneyError(e, "closeRefundCase");
+  }
+
+  done();
+  return { ok: true };
+}
+
+// ───────────── تثبيت حجز اتلغى بانتهاء المهلة (لو الميعاد لسه فاضي) ─────────────
+const REVIVE_ERRORS: Record<string, string> = {
+  NOT_FOUND: "الحجز ده اتحسم قبل كده ومش متاح للتثبيت.",
+  PAST: "ميعاد الحجز عدّى.",
+  NO_TRANSFER: "مفيش تحويل معلّق يتثبّت على الحجز ده.",
+  TOO_MUCH: "مبلغ التحويل هيعدّي إجمالي الحجز. راجع الحجز.",
+  SLOT_TAKEN: "الميعاد اتحجز لحد تاني. رجّع الفلوس للعميل.",
+};
+
+export async function reviveBooking(bookingId: string): Promise<BookingsState> {
   const { tenantId } = await requireActivePage();
   const userId = await currentUserId();
 
-  const r = await prisma.booking.updateMany({
-    where: {
-      id: bookingId,
-      tenantId,
-      status: { in: ["PENDING", "CONFIRMED"] },
-    },
-    data: {
-      status: "CANCELLED",
-      cancelledAt: new Date(),
-      cancelledById: userId,
-      cancelReason: "إلغاء من صاحب المنشأة",
-      holdExpiresAt: null,
-    },
-  });
+  try {
+    await prisma.$transaction((tx) => reviveInTx(tx, { tenantId, bookingId, userId }));
+  } catch (e) {
+    const code = e instanceof Error ? e.message : "";
+    if (REVIVE_ERRORS[code]) {
+      done();
+      return { error: REVIVE_ERRORS[code] };
+    }
+    console.error("reviveBooking error:", e);
+    return { error: "حصل خطأ. حاول تاني." };
+  }
 
-  if (!r.count) return { error: "الحجز ده مش ممكن يتلغي." };
   done();
   return { ok: true };
 }
@@ -66,18 +214,73 @@ export async function cancelBooking(bookingId: string): Promise<BookingsState> {
 // ───────────── لم يحضر ─────────────
 export async function markNoShow(bookingId: string): Promise<BookingsState> {
   const { tenantId } = await requireActivePage();
+  const userId = await currentUserId();
 
-  const r = await prisma.booking.updateMany({
-    where: {
-      id: bookingId,
-      tenantId,
-      status: "CONFIRMED",
-      startsAt: { lt: new Date() },
-    },
-    data: { status: "NO_SHOW" },
+  const changed = await prisma.$transaction(async (tx) => {
+    const r = await tx.booking.updateMany({
+      where: {
+        id: bookingId,
+        tenantId,
+        status: "CONFIRMED",
+        startsAt: { lt: new Date() },
+      },
+      data: { status: "NO_SHOW" },
+    });
+    if (r.count === 1) {
+      await writeAudit(tx, {
+        tenantId,
+        userId,
+        entity: "Booking",
+        entityId: bookingId,
+        action: "no_show",
+        before: { status: "CONFIRMED" },
+        after: { status: "NO_SHOW" },
+      });
+    }
+    return r.count === 1;
   });
 
-  if (!r.count) return { error: "تقدر تسجّل 'لم يحضر' بعد ميعاد الحجز بس." };
+  if (!changed) return { error: "تقدر تسجّل 'لم يحضر' بعد ميعاد الحجز بس." };
+  done();
+  return { ok: true };
+}
+
+// ───────────── اكتمل (تسجيل يدوي بعد ما الحجز يبدأ) ─────────────
+export async function completeBooking(bookingId: string): Promise<BookingsState> {
+  const { tenantId } = await requireActivePage();
+  const userId = await currentUserId();
+
+  const changed = await prisma.$transaction(async (tx) => {
+    const r = await tx.booking.updateMany({
+      where: {
+        id: bookingId,
+        tenantId,
+        status: "CONFIRMED",
+        paymentStatus: "PAID",
+        startsAt: { lt: new Date() },
+      },
+      data: { status: "COMPLETED" },
+    });
+    if (r.count === 1) {
+      await writeAudit(tx, {
+        tenantId,
+        userId,
+        entity: "Booking",
+        entityId: bookingId,
+        action: "completed",
+        before: { status: "CONFIRMED" },
+        after: { status: "COMPLETED" },
+      });
+    }
+    return r.count === 1;
+  });
+
+  if (!changed) {
+    return {
+      error:
+        "تقدر تسجّل 'اكتمل' للحجز المؤكد والمدفوع بالكامل بعد ميعاد بدايته. لو عليه متبقي: حصّله كاش (بيتسجّل مكتمل لوحده) أو سجّله 'لم يحضر'.",
+    };
+  }
   done();
   return { ok: true };
 }

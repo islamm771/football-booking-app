@@ -1,6 +1,7 @@
 "use server";
 
 import { Prisma } from "@/generated/prisma/client";
+import { holdExpiresAt as computeHoldExpiry, isTooLate } from "@/lib/hold";
 import { notifyOwnerNewTransfer } from "@/lib/notifications";
 import { calcPrice, depositOf, type PriceRule } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
@@ -12,12 +13,14 @@ export type BookingActionState = {
   bookingId?: string;
   totalPrice?: number;
   depositAmount?: number;
+  /** آخر وقت لمراجعة التحويل (ISO) */
+  holdExpiresAt?: string;
+  /** رابط صفحة حالة الحجز للعميل */
+  statusPath?: string;
 };
 
 const TRANSFER_METHODS = ["INSTAPAY", "VODAFONE_CASH", "ORANGE_CASH"] as const;
 type TransferMethod = (typeof TRANSFER_METHODS)[number];
-
-const REVIEW_WINDOW_MS = 12 * 60 * 60 * 1000; // مهلة مراجعة صاحب الملعب
 
 // أقصى عدد حجوزات مستنية مراجعة لنفس رقم الموبايل في نفس المنشأة (حماية من قفل المواعيد)
 const MAX_OPEN_HOLDS_PER_PHONE = 2;
@@ -171,6 +174,9 @@ export async function createOnlineBooking(
 
       const now = new Date();
       if (startsAt <= now) throw new Error("PAST_DATE");
+      // الحجز أونلاين لحد ساعة قبل الميعاد (الأقرب من كده بالتليفون / يدوي)
+      if (isTooLate(now, startsAt)) throw new Error("TOO_LATE");
+      const holdUntil = computeHoldExpiry(now, startsAt);
 
       // إلغاء الحجوزات المؤقتة المنتهية اللي بتتقاطع مع الميعاد (الـ constraint مبيعرفش الوقت)
       await tx.booking.updateMany({
@@ -289,9 +295,9 @@ export async function createOnlineBooking(
           totalPrice: new Prisma.Decimal(total),
           depositAmount: new Prisma.Decimal(deposit),
           paidAmount: new Prisma.Decimal(0),
-          holdExpiresAt: new Date(now.getTime() + REVIEW_WINDOW_MS),
+          holdExpiresAt: holdUntil,
         },
-        select: { id: true },
+        select: { id: true, publicToken: true },
       });
 
       await tx.payment.create({
@@ -307,7 +313,7 @@ export async function createOnlineBooking(
         },
       });
 
-      return { id: booking.id, total, deposit };
+      return { id: booking.id, total, deposit, holdUntil, token: booking.publicToken };
     });
 
     after(() => notifyOwnerNewTransfer(result.id));
@@ -316,6 +322,8 @@ export async function createOnlineBooking(
       bookingId: result.id,
       totalPrice: result.total,
       depositAmount: result.deposit,
+      holdExpiresAt: result.holdUntil.toISOString(),
+      statusPath: `/booking/${result.token}`,
     };
   } catch (error) {
     if (isOverlapError(error)) {
@@ -331,6 +339,8 @@ export async function createOnlineBooking(
         WALLET_NOT_CONFIGURED: "طريقة الدفع دي غير متاحة عند صاحب الملعب.",
         OUTSIDE_WORKING_HOURS: "الموعد خارج مواعيد العمل.",
         PAST_DATE: "لا يمكن الحجز في موعد سابق.",
+        TOO_LATE:
+          "الحجز أونلاين متاح لحد ساعة قبل الميعاد. كلّم الملعب بالتليفون لو عايز ميعاد أقرب.",
         BOOKING_CONFLICT: "الموعد تم حجزه بالفعل، اختار موعد تاني.",
         PRICE_NOT_FOUND: "السعر غير محدد لهذا الموعد.",
         DUPLICATE_REF: "رقم العملية ده مستخدم قبل كده.",

@@ -1,4 +1,5 @@
 import DashboardNav from "@/components/dashboard/dashboard-nav";
+import OwnerPushButton from "@/components/dashboard/owner-push-button";
 import SignOutButton from "@/components/SignOutButton";
 import { requireTenantUser } from "@/lib/tenant";
 import Link from "next/link";
@@ -35,7 +36,10 @@ async function DashboardContent({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <SignOutButton />
+          <div className="flex items-center gap-3">
+            <OwnerPushButton />
+            <SignOutButton />
+          </div>
         </div>
       </header>
 

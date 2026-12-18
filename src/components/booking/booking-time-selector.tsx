@@ -1,50 +1,194 @@
 "use client";
 
 import {
-  useBookingTimeSelector,
-  type BookingTimeSelectorProps,
-} from "@/hooks/use-booking-time-selector";
-import { DEPOSIT_PERCENT } from "@/lib/pricing";
-import { egp, formatDuration, formatTime } from "@/lib/utils";
+  createOnlineBooking,
+  type BookingActionState,
+} from "@/app/fields/[id]/book/actions";
+import {
+  DEPOSIT_PERCENT,
+  calcPrice,
+  depositOf,
+  type PriceRule,
+} from "@/lib/pricing";
+import { formatDuration, formatTime } from "@/lib/utils";
+import { useRouter } from "next/navigation";
+import { formatHoldAr, holdDurationMs, MIN_LEAD_MINUTES } from "@/lib/hold";
+import { useActionState, useMemo, useState } from "react";
+
+type Method = "INSTAPAY" | "VODAFONE_CASH" | "ORANGE_CASH";
+
+type AvailabilityRule = {
+  id: string;
+  opensAtMin: number;
+  closesAtMin: number;
+};
+
+type Props = {
+  fieldId: string;
+  selectedDate: string;
+  dayOfWeek: number;
+  nowMin: number;
+  timezone: string;
+  ownerPhone: string | null;
+  rules: AvailabilityRule[];
+  minDurationMinutes: number;
+  durationStepMinutes: number;
+  bookedIntervals: { startMin: number; endMin: number }[];
+  priceRules: PriceRule[];
+  fallbackPrice: number | null;
+  instapayNumber: string | null;
+  vodafoneCashNumber: string | null;
+  orangeCashNumber: string | null;
+};
+
+const initialState: BookingActionState = {};
 
 const inputClass =
   "w-full rounded-xl border border-white/10 bg-gray-900 p-3 text-white outline-none focus:border-green-500";
 
-export default function BookingTimeSelector(props: BookingTimeSelectorProps) {
-  const { fieldId, selectedDate } = props;
-  const {
-    state,
-    formAction,
-    pending,
+const egp = (n: number) => `${n.toLocaleString("ar-EG")} جنيه`;
 
-    step,
-    setStep,
+export default function BookingTimeSelector({
+  fieldId,
+  selectedDate,
+  dayOfWeek,
+  nowMin,
+  timezone,
+  ownerPhone,
+  rules,
+  minDurationMinutes,
+  durationStepMinutes,
+  bookedIntervals,
+  priceRules,
+  fallbackPrice,
+  instapayNumber,
+  vodafoneCashNumber,
+  orangeCashNumber,
+}: Props) {
+  const router = useRouter();
+  const [state, formAction, pending] = useActionState(
+    createOnlineBooking,
+    initialState,
+  );
+
+  const [step, setStep] = useState(1);
+  const [startTime, setStartTime] = useState<number | "">("");
+  const [duration, setDuration] = useState(minDurationMinutes);
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<Method | "">("");
+  const [transactionRef, setTransactionRef] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  // طرق الدفع المتاحة = اللي صاحب الملعب ضاف ليها رقم
+  const methods = useMemo(
+    () =>
+      [
+        { value: "INSTAPAY", label: "إنستا باي", number: instapayNumber },
+        { value: "VODAFONE_CASH", label: "فودافون كاش", number: vodafoneCashNumber },
+        { value: "ORANGE_CASH", label: "أورانج كاش", number: orangeCashNumber },
+      ].filter(
+        (m): m is { value: Method; label: string; number: string } =>
+          !!m.number,
+      ),
+    [instapayNumber, vodafoneCashNumber, orangeCashNumber],
+  );
+
+  const selectedMethod = methods.find((m) => m.value === paymentMethod);
+
+  const startOptions = useMemo(() => {
+    return rules.flatMap((rule) => {
+      const options: { value: number; ruleId: string }[] = [];
+
+      for (
+        let time = rule.opensAtMin;
+        time + minDurationMinutes <= rule.closesAtMin;
+        time += durationStepMinutes
+      ) {
+        if (time - nowMin < MIN_LEAD_MINUTES) continue; // الوقت عدّى أو أقرب من ساعة (الحجز أونلاين لحد ساعة قبل الميعاد)
+
+        const hasConflict = bookedIntervals.some(
+          (b) => time < b.endMin && time + minDurationMinutes > b.startMin,
+        );
+
+        if (!hasConflict) options.push({ value: time, ruleId: rule.id });
+      }
+
+      return options;
+    });
+  }, [rules, minDurationMinutes, durationStepMinutes, bookedIntervals, nowMin]);
+
+  const selectedRule = rules.find(
+    (rule) =>
+      startTime !== "" &&
+      startTime >= rule.opensAtMin &&
+      startTime + minDurationMinutes <= rule.closesAtMin,
+  );
+
+  const durationOptions = useMemo(() => {
+    if (!selectedRule || startTime === "") return [];
+
+    const options: number[] = [];
+    const maxDuration = selectedRule.closesAtMin - startTime;
+
+    for (
+      let minutes = minDurationMinutes;
+      minutes <= maxDuration;
+      minutes += durationStepMinutes
+    ) {
+      const hasConflict = bookedIntervals.some(
+        (b) => startTime < b.endMin && startTime + minutes > b.startMin,
+      );
+
+      if (hasConflict) break; // أي مدة أطول هتتقاطع كمان
+      options.push(minutes);
+    }
+
+    return options;
+  }, [
+    selectedRule,
     startTime,
-    setDuration,
-    customerName,
-    setCustomerName,
-    customerPhone,
-    setCustomerPhone,
-    paymentMethod,
-    transactionRef,
-    setTransactionRef,
-    copied,
+    minDurationMinutes,
+    durationStepMinutes,
+    bookedIntervals,
+  ]);
 
-    methods,
-    selectedMethod,
-    startOptions,
-    durationOptions,
-    validDuration,
-    endTime,
-    total,
-    deposit,
-    phoneOk,
+  const validDuration = durationOptions.includes(duration)
+    ? duration
+    : (durationOptions[0] ?? 0);
 
-    handleStartTimeChange,
-    handlePaymentMethodChange,
-    copyNumber,
-    refreshAvailability,
-  } = useBookingTimeSelector(props);
+  const endTime =
+    startTime !== "" && validDuration > 0 ? startTime + validDuration : null;
+
+  const total =
+    startTime !== "" && validDuration > 0
+      ? calcPrice(
+        priceRules,
+        fieldId,
+        dayOfWeek,
+        startTime,
+        validDuration,
+        fallbackPrice,
+      )
+      : null;
+
+  const deposit = total != null ? depositOf(total) : null;
+
+  const phoneOk = /^01[0125]\d{8}$/.test(
+    customerPhone
+      .replace(/[٠-٩]/g, (c) => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
+      .replace(/\D/g, ""),
+  );
+
+  async function copyNumber(n: string) {
+    try {
+      await navigator.clipboard.writeText(n);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* ignore */
+    }
+  }
 
   // ───────── بعد نجاح الحجز ─────────
   if (state.bookingId) {
@@ -79,8 +223,32 @@ export default function BookingTimeSelector(props: BookingTimeSelectorProps) {
             </span>
           </div>
         </div>
-        <p className="text-xs text-gray-400">
-          احتفظ برقم الحجز ورقم عملية التحويل لحد ما الحجز يتأكد.
+        {state.holdExpiresAt && (
+          <p className="rounded-lg bg-yellow-500/10 p-3 text-sm leading-6 text-yellow-300">
+            صاحب الملعب هيراجع التحويل لحد{" "}
+            <strong>
+              {new Date(state.holdExpiresAt).toLocaleString("ar-EG", {
+                timeZone: timezone,
+                weekday: "long",
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+            </strong>
+            . لو المهلة دي عدّت من غير مراجعة، الحجز بيتلغي وتتواصل مع الملعب
+            لاسترجاع المقدم.
+          </p>
+        )}
+        {state.statusPath && (
+          <a
+            href={state.statusPath}
+            className="block rounded-xl bg-green-500 py-3 text-center font-bold text-black hover:bg-green-400"
+          >
+            تابع حالة حجزك
+          </a>
+        )}
+        <p className="text-xs leading-6 text-gray-400">
+          احفظ رابط «تابع حالة حجزك» (أو ضيفه في المفضلة): منه هتعرف لو الحجز اتأكد أو
+          اتلغى، ورقم الملعب موجود فيه. احتفظ كمان برقم عملية التحويل.
         </p>
       </div>
     );
@@ -121,7 +289,12 @@ export default function BookingTimeSelector(props: BookingTimeSelectorProps) {
               </label>
               <select
                 value={startTime}
-                onChange={(e) => handleStartTimeChange(e.target.value)}
+                onChange={(e) => {
+                  setStartTime(
+                    e.target.value === "" ? "" : Number(e.target.value),
+                  );
+                  setDuration(minDurationMinutes);
+                }}
                 disabled={!startOptions.length}
                 className={inputClass}
               >
@@ -318,7 +491,10 @@ export default function BookingTimeSelector(props: BookingTimeSelectorProps) {
                     <button
                       key={method.value}
                       type="button"
-                      onClick={() => handlePaymentMethodChange(method.value)}
+                      onClick={() => {
+                        setPaymentMethod(method.value);
+                        setTransactionRef("");
+                      }}
                       className={`rounded-xl border p-4 text-sm font-bold transition ${paymentMethod === method.value
                         ? "border-green-500 bg-green-500/10 text-green-400"
                         : "border-white/10 bg-gray-900 text-gray-300"
@@ -362,9 +538,34 @@ export default function BookingTimeSelector(props: BookingTimeSelectorProps) {
                     placeholder="رقم العملية"
                     className={inputClass}
                   />
-                  <p className="text-xs text-gray-400">
+                  <p className="text-xs leading-6 text-gray-400">
                     صاحب الملعب هيراجع التحويل وبعدها الحجز يتأكد.
+                    {startTime !== "" && (
+                      <>
+                        {" "}
+                        مهلة المراجعة لحجزك:{" "}
+                        <strong className="text-gray-200">
+                          {formatHoldAr(
+                            holdDurationMs((startTime - nowMin) * 60_000),
+                          )}
+                        </strong>
+                        . لو عدّت من غير مراجعة الحجز بيتلغي وتتواصل مع الملعب
+                        لاسترجاع المقدم.
+                      </>
+                    )}
                   </p>
+                  {ownerPhone && (
+                    <p className="text-xs leading-6 text-gray-400">
+                      لأي استفسار قبل التحويل كلّم الملعب:{" "}
+                      <a
+                        href={`tel:${ownerPhone}`}
+                        dir="ltr"
+                        className="font-bold text-green-400 underline"
+                      >
+                        {ownerPhone}
+                      </a>
+                    </p>
+                  )}
                 </div>
               )}
             </>
@@ -375,7 +576,11 @@ export default function BookingTimeSelector(props: BookingTimeSelectorProps) {
               <p>{state.error}</p>
               <button
                 type="button"
-                onClick={refreshAvailability}
+                onClick={() => {
+                  router.refresh();
+                  setStartTime("");
+                  setStep(1);
+                }}
                 className="rounded-lg border border-red-400/40 px-3 py-1 text-xs hover:bg-red-500/10"
               >
                 حدّث المواعيد واختار تاني

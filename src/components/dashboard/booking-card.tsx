@@ -1,7 +1,6 @@
 
 import BookingActions from "@/components/dashboard/booking-actions";
-import { payUi, sourceUi, statusUi } from "@/lib/data";
-import { egp } from "@/lib/utils";
+import { refundHintFrom } from "@/lib/payments/methods";
 
 type Booking = {
   id: string;
@@ -19,12 +18,45 @@ type Booking = {
     name: string;
     phone: string;
   } | null;
+  payments: {
+    kind: string;
+    status: string;
+    amount: unknown;
+    method: string;
+    senderPhone: string | null;
+    paidAt: Date;
+  }[];
 };
 
 type Props = {
   booking: Booking;
   timezone: string;
+  canRefund: boolean;
 };
+
+const statusUi: Record<string, { label: string; cls: string }> = {
+  PENDING: { label: "مستني المقدم", cls: "bg-yellow-500/10 text-yellow-400" },
+  CONFIRMED: { label: "مؤكد", cls: "bg-green-500/10 text-green-400" },
+  CANCELLED: { label: "ملغي", cls: "bg-red-500/10 text-red-400" },
+  COMPLETED: { label: "تم", cls: "bg-blue-500/10 text-blue-400" },
+  NO_SHOW: { label: "لم يحضر", cls: "bg-zinc-500/10 text-zinc-400" },
+};
+
+const payUi: Record<string, string> = {
+  UNPAID: "غير مدفوع",
+  PARTIAL: "مدفوع جزئياً",
+  PAID: "مدفوع بالكامل",
+  REFUNDED: "مُسترد",
+};
+
+const sourceUi: Record<string, string> = {
+  ONLINE: "أونلاين",
+  MANUAL: "يدوي",
+  RECURRING: "ثابت",
+  BLOCK: "إغلاق",
+};
+
+const egp = (n: number) => `${n.toLocaleString("ar-EG")} جنيه`;
 
 function Stat({
   label,
@@ -45,10 +77,13 @@ function Stat({
   );
 }
 
-export default function BookingCard({ booking: b, timezone }: Props) {
+export default function BookingCard({ booking: b, timezone, canRefund }: Props) {
   const total = Number(b.totalPrice);
   const paid = Number(b.paidAmount);
   const remaining = Math.max(0, total - paid);
+  const pendingTransfer = b.payments
+    .filter((p) => p.kind === "PAYMENT" && p.status === "PENDING")
+    .reduce((sum, p) => sum + Number(p.amount), 0);
 
   const ui = statusUi[b.status] ?? statusUi.PENDING;
 
@@ -105,6 +140,9 @@ export default function BookingCard({ booking: b, timezone }: Props) {
         remaining={remaining}
         paid={paid}
         hasStarted={hasStarted}
+        pendingTransfer={pendingTransfer}
+        canRefund={canRefund}
+        refundHint={refundHintFrom(b.payments)}
       />
     </li>
   );

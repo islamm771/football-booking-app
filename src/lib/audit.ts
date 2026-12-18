@@ -2,7 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 
 type AuditInput = {
   tenantId: string;
-  userId: string;
+  userId: string | null;
   entity: string;
   entityId: string;
   action: string;

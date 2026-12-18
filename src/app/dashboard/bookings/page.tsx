@@ -1,16 +1,28 @@
 
 import BookingCard from "@/components/dashboard/booking-card";
 import ManualBookingForm from "@/components/dashboard/manual-booking-form";
-import { Button } from "@/components/ui/button";
-import { days } from "@/lib/data";
+import RefundPanel from "@/components/dashboard/refund-panel";
+import { refundHintFrom } from "@/lib/payments/methods";
 import { prisma } from "@/lib/prisma";
 import { requireTenantUser } from "@/lib/tenant";
-import { egp, getLocalDate, getZonedDateTimeUtc, isValidDate, timeFmt } from "@/lib/utils";
+import { getLocalDate, getZonedDateTimeUtc, isValidDate } from "@/lib/utils";
 import Link from "next/link";
 
 type Props = {
   searchParams: Promise<{ date?: string }>;
 };
+
+const dayNames = [
+  "الأحد",
+  "الإثنين",
+  "الثلاثاء",
+  "الأربعاء",
+  "الخميس",
+  "الجمعة",
+  "السبت",
+];
+
+const egp = (n: number) => `${n.toLocaleString("ar-EG")} جنيه`;
 
 function shiftDay(dateStr: string, delta: number) {
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -29,14 +41,14 @@ function todayFor(timezone: string) {
 
 
 export default async function BookingsPage({ searchParams }: Props) {
-  const { tenant } = await requireTenantUser();
+  const { tenant, role } = await requireTenantUser();
+  const canRefund = role === "OWNER";
   const { date } = await searchParams;
 
   const today = todayFor(tenant.timezone);
   const selected = date && isValidDate(date) ? date : today;
 
   const dayStart = getZonedDateTimeUtc(selected, 0, tenant.timezone);
-
   const dayEnd = getZonedDateTimeUtc(
     shiftDay(selected, 1),
     0,
@@ -55,6 +67,16 @@ export default async function BookingsPage({ searchParams }: Props) {
       include: {
         field: true,
         customer: true,
+        payments: {
+          select: {
+            kind: true,
+            status: true,
+            amount: true,
+            method: true,
+            senderPhone: true,
+            paidAt: true,
+          },
+        },
       },
       orderBy: {
         startsAt: "asc",
@@ -76,9 +98,16 @@ export default async function BookingsPage({ searchParams }: Props) {
     }),
   ]);
 
+  const timeFmt = (date: Date) =>
+    date.toLocaleTimeString("ar-EG", {
+      timeZone: tenant.timezone,
+      hour: "numeric",
+      minute: "2-digit",
+    });
+
   const [y, m, d] = selected.split("-").map(Number);
 
-  const dayName = days[
+  const dayName = dayNames[
     new Date(Date.UTC(y, m - 1, d)).getUTCDay()
   ];
 
@@ -90,6 +119,7 @@ export default async function BookingsPage({ searchParams }: Props) {
     .reduce((sum, b) => sum + Number(b.totalPrice), 0);
 
   const navBtn = "rounded-xl border border-white/10 px-4 py-2.5 text-sm font-bold text-zinc-300 transition hover:bg-white/5 hover:text-white";
+
 
   return (
     <section className="space-y-6">
@@ -134,13 +164,9 @@ export default async function BookingsPage({ searchParams }: Props) {
           className="rounded-xl border border-white/10 bg-[#111b15] px-4 py-2.5 text-sm text-white outline-none scheme-dark focus:border-green-500"
         />
 
-        <Button
-          type="button"
-          variant="solid"
-          size="lg"
-        >
+        <button className="cursor-pointer rounded-xl bg-green-500 px-4 py-2.5 text-sm font-bold text-black hover:bg-green-400">
           عرض
-        </Button>
+        </button>
       </form>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -176,6 +202,7 @@ export default async function BookingsPage({ searchParams }: Props) {
               key={booking.id}
               booking={booking}
               timezone={tenant.timezone}
+              canRefund={canRefund}
             />
           ))}
         </ul>
@@ -189,21 +216,56 @@ export default async function BookingsPage({ searchParams }: Props) {
           </summary>
 
           <ul className="mt-4 space-y-2">
-            {cancelled.map((booking) => (
-              <li
-                key={booking.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#080f0c] px-4 py-3 text-sm text-zinc-400"
-              >
-                <span>
-                  {booking.customer?.name ?? "—"} • {booking.field.name} •{" "}
-                  {timeFmt(booking.startsAt, tenant.timezone)} - {timeFmt(booking.endsAt, tenant.timezone)}
-                </span>
+            {cancelled.map((booking) => {
+              const refunded = booking.payments
+                .filter((p) => p.kind === "REFUND" && p.status === "SUCCEEDED")
+                .reduce((sum, p) => sum + Number(p.amount), 0);
+              const netPaid = Number(booking.paidAmount);
 
-                <span className="text-xs text-zinc-500">
-                  {booking.cancelReason}
-                </span>
-              </li>
-            ))}
+              return (
+                <li
+                  key={booking.id}
+                  className="space-y-2 rounded-xl bg-[#080f0c] px-4 py-3 text-sm text-zinc-400"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {booking.customer?.name ?? "—"} • {booking.field.name} •{" "}
+                      {timeFmt(booking.startsAt)} - {timeFmt(booking.endsAt)}
+                    </span>
+
+                    <span className="text-xs text-zinc-500">
+                      {booking.cancelReason}
+                    </span>
+                  </div>
+
+                  {(netPaid > 0 || refunded > 0) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span>
+                        {refunded > 0 && (
+                          <span className="text-purple-300">
+                            اتردّ {egp(refunded)}
+                          </span>
+                        )}
+                        {refunded > 0 && netPaid > 0 && " • "}
+                        {netPaid > 0 && (
+                          <span className="text-yellow-300">
+                            لسه عندك {egp(netPaid)} من فلوس العميل
+                          </span>
+                        )}
+                      </span>
+
+                      {netPaid > 0 && canRefund && (
+                        <RefundPanel
+                          bookingId={booking.id}
+                          refundable={netPaid}
+                          hint={refundHintFrom(booking.payments)}
+                        />
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </details>
       )}

@@ -107,6 +107,7 @@ model Tenant {
   pricingRules      PricingRule[]
   availabilityRules AvailabilityRule[]
   auditLogs         AuditLog[]
+  pushSubscriptions PushSubscription[]
 
   instapayNumber     String?
   vodafoneCashNumber String?
@@ -127,11 +128,12 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  tenant            Tenant?    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  createdBookings   Booking[]  @relation("BookingCreatedBy")
-  cancelledBookings Booking[]  @relation("BookingCancelledBy")
+  tenant            Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBookings   Booking[]          @relation("BookingCreatedBy")
+  cancelledBookings Booking[]          @relation("BookingCancelledBy")
   receivedPayments  Payment[]
   auditLogs         AuditLog[]
+  pushSubscriptions PushSubscription[]
 
   @@index([tenantId])
 }
@@ -216,10 +218,35 @@ model Customer {
   tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   bookings          Booking[]
   recurringBookings RecurringBooking[]
+  pushSubscriptions PushSubscription[]
 
   // Same phone can exist under different tenants (data isolation)
   @@unique([tenantId, phone])
   @@index([tenantId, name])
+}
+
+model PushSubscription {
+  id         String  @id @default(cuid())
+  tenantId   String
+  userId     String?
+  customerId String?
+
+  endpoint       String  @unique
+  p256dh         String
+  auth           String
+  expirationTime BigInt?
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  lastUsedAt DateTime?
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([customerId])
 }
 
 // ───────────────────────── Bookings ─────────────────────────
@@ -284,6 +311,7 @@ model Booking {
   publicToken      String            @unique @default(uuid()) // العميل بيوصل لحجزه بيه (مش الـ id)
   depositAmount    Decimal           @default(0) @db.Decimal(10, 2)
   holdExpiresAt    DateTime?         @db.Timestamptz(3)
+  refundResolvedAt DateTime?         @db.Timestamptz(3) // بعد holdExpiresAt
 
   // Prevents generating the same week twice for a recurring series
   @@unique([recurringBookingId, startsAt])
@@ -292,6 +320,7 @@ model Booking {
   @@index([customerId])
   @@index([tenantId, status, paymentStatus])
   @@index([status, holdExpiresAt])
+  @@index([tenantId, status, refundResolvedAt]) // مع باقي الـ indexes
 }
 
 // ───────────────────────── Payments ─────────────────────────
