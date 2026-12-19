@@ -18,7 +18,7 @@ async function DashboardContent({ children }: { children: React.ReactNode }) {
   return (
     <div dir="rtl" className="min-h-screen bg-[#080f0c] text-white">
       <header className="border-b border-white/10">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-6 py-5">
           <div className="flex items-center gap-4">
             <Link href="/dashboard" className="text-2xl font-black text-green-400">
               ملعب<span className="text-white">ك</span>
@@ -27,7 +27,7 @@ async function DashboardContent({ children }: { children: React.ReactNode }) {
             <span className="hidden h-6 w-px bg-white/10 sm:block" />
 
             <div className="flex items-center gap-3">
-              <h1 className="text-lg font-bold">{tenant.name}</h1>
+              <h1 className="text-md lg:text-lg font-bold">{tenant.name}</h1>
               <span
                 className={`rounded-full px-3 py-1 text-xs font-bold ${badge.className}`}
               >

@@ -1,19 +1,41 @@
+
 import { prisma } from "@/lib/prisma";
 
-/**
- * «مستحقات على عملاء»: حجوزات لسه عليها متبقي ما اتحصّلش، بعد ما ميعادها بدأ/عدّى:
- *  - «لم يحضر»: المتبقي مستحق على العميل.
- *  - «مؤكد» وخلص ميعاده ومحدش حصّل ولا سجّل «لم يحضر»: محتاج حسم من المالك.
- *  - «مكتمل» وعليه متبقي (حجوزات قديمة).
- */
-export function debtsWhere(tenantId: string, now: Date) {
+export function receivablesWhere(tenantId: string) {
   return {
     tenantId,
     source: { not: "BLOCK" as const },
     paymentStatus: { in: ["UNPAID", "PARTIAL"] as ("UNPAID" | "PARTIAL")[] },
+    status: {
+      in: ["CONFIRMED", "NO_SHOW", "COMPLETED"] as (
+        | "CONFIRMED"
+        | "NO_SHOW"
+        | "COMPLETED"
+      )[],
+    },
+  };
+}
+
+export function listReceivables(tenantId: string) {
+  return prisma.booking.findMany({
+    where: receivablesWhere(tenantId),
+    include: {
+      field: { select: { name: true } },
+      customer: { select: { id: true, name: true, phone: true } },
+    },
+    orderBy: { startsAt: "asc" },
+  });
+}
+
+/**
+ * المستحقات التي بدأ موعدها أو انتهى بالفعل.
+ */
+export function debtsWhere(tenantId: string, now: Date) {
+  return {
+    ...receivablesWhere(tenantId),
     OR: [
       { status: { in: ["NO_SHOW", "COMPLETED"] as ("NO_SHOW" | "COMPLETED")[] } },
-      { status: "CONFIRMED" as const, endsAt: { lt: now } },
+      { status: "CONFIRMED" as const, startsAt: { lte: now } },
     ],
   };
 }

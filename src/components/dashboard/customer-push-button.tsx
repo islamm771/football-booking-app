@@ -100,8 +100,14 @@ export default function CustomerPushButton({ token }: { token: string }) {
       {loading
         ? "جاري التفعيل..."
         : enabled
-          ? "الإشعارات مفعلة ✓"
-          : "تفعيل الإشعارات 🔔"}
+          ? <span>
+            <span className="hidden lg:inline">الإشعارات مفعلة ✓</span>
+            <span className="lg:hidden">✓</span>
+          </span>
+          : <span>
+            <span className="hidden lg:inline">تفعيل الإشعارات 🔔</span>
+            <span className="lg:hidden">🔔</span>
+          </span>}
     </button>
   );
 }

@@ -31,7 +31,7 @@ export default function OwedRefundActions({ bookingId }: Props) {
         onClick={() => setOpen((v) => !v)}
         className="cursor-pointer rounded-lg border border-white/10 px-3 py-1.5 text-xs font-bold text-zinc-300 hover:bg-white/5"
       >
-        قفل الحالة (مفيش حاجة تتردّ)
+        إغلاق طلب الاسترداد
       </button>
 
       {open && (

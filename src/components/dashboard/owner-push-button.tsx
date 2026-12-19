@@ -98,11 +98,16 @@ export default function OwnerPushButton() {
       disabled={loading || enabled}
       className="rounded-xl border border-white/15 px-4 py-2 text-sm font-bold transition hover:bg-white/5 disabled:opacity-50"
     >
-      {loading
-        ? "جاري التفعيل..."
+      {loading ? "جاري التفعيل..."
         : enabled
-          ? "الإشعارات مفعلة ✓"
-          : "تفعيل الإشعارات 🔔"}
+          ? <span>
+            <span className="hidden lg:inline">الإشعارات مفعلة ✓</span>
+            <span className="lg:hidden">✓</span>
+          </span>
+          : <span>
+            <span className="hidden lg:inline">تفعيل الإشعارات 🔔</span>
+            <span className="lg:hidden">🔔</span>
+          </span>}
     </button>
   );
 }

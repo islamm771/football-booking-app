@@ -175,6 +175,7 @@ export const ARRIVAL_WINDOW_MS = 60 * 60 * 1000;
  * لو التحصيل سوّى حساب الحجز كله (والحجز مؤكد وفي وقت الحضور) → الحجز بيتحوّل «مكتمل» لوحده:
  * صاحب الملعب بيحصّل المتبقي يبقى العميل جه. حجز «لم يحضر» بيفضل «لم يحضر» حتى لو العميل سدّد بعدين.
  */
+
 export async function addCash(
   tx: Tx,
   args: {
@@ -182,13 +183,15 @@ export async function addCash(
     bookingId: string;
     amount: Prisma.Decimal;
     userId: string | null;
-    now?: Date;
   },
 ) {
   const { tenantId, bookingId, amount, userId } = args;
-  const now = args.now ?? new Date();
 
-  const res = await creditBooking(tx, { tenantId, bookingId, amount });
+  const res = await creditBooking(tx, {
+    tenantId,
+    bookingId,
+    amount,
+  });
 
   const payment = await tx.payment.create({
     data: {
@@ -203,19 +206,6 @@ export async function addCash(
     },
   });
 
-  const b = await tx.booking.findUniqueOrThrow({
-    where: { id: bookingId },
-    select: { status: true, paidAmount: true, totalPrice: true, startsAt: true },
-  });
-  const completed =
-    b.status === "CONFIRMED" &&
-    b.paidAmount.gte(b.totalPrice) &&
-    now.getTime() >= b.startsAt.getTime() - ARRIVAL_WINDOW_MS;
-
-  if (completed) {
-    await tx.booking.update({ where: { id: bookingId }, data: { status: "COMPLETED" } });
-  }
-
   await writeAudit(tx, {
     tenantId,
     userId,
@@ -226,12 +216,12 @@ export async function addCash(
       paymentId: payment.id,
       amount: amount.toFixed(2),
       bookingConfirmed: res.becameConfirmed,
-      bookingCompleted: completed,
     },
   });
 
-  return { ...res, completed };
+  return res;
 }
+
 
 // ───────────────────────── استرداد ─────────────────────────
 
@@ -351,11 +341,22 @@ export async function cancelWithRefund(
 ) {
   const { tenantId, bookingId, userId, reason, refund, ownerDecision } = args;
 
+  await lockBooking(tx, tenantId, bookingId);
+
   const before = await tx.booking.findFirst({
     where: { id: bookingId, tenantId },
-    select: { status: true },
+    select: {
+      status: true,
+      paidAmount: true,
+      totalPrice: true,
+    },
   });
+
   if (!before) throw new Error("NOT_FOUND");
+
+  if (before.paidAmount.gte(before.totalPrice)) {
+    throw new Error("FULLY_PAID");
+  }
 
   // أول UPDATE بياخد lock على صف الحجز: أي تأكيد تحويل/كاش متزامن هيستنى وبعدين يفشل (CANCELLED)
   const cancelled = await tx.booking.updateMany({

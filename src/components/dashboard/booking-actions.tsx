@@ -86,10 +86,10 @@ export default function BookingActions({
           mode === "none"
             ? { mode }
             : {
-                mode,
-                method,
-                amount: mode === "partial" ? partialValue : undefined,
-              },
+              mode,
+              method,
+              amount: mode === "partial" ? partialValue : undefined,
+            },
       }),
     );
   }
@@ -130,7 +130,7 @@ export default function BookingActions({
             لم يحضر
           </button>
         )}
-        {active && (
+        {active && remaining > 0 && (
           <button
             type="button"
             disabled={pending}
@@ -164,7 +164,7 @@ export default function BookingActions({
         </div>
       )}
 
-      {active && panel === "cancel" && (
+      {active && remaining > 0 && panel === "cancel" && (
         <div className="space-y-3 rounded-xl border border-red-500/20 bg-red-500/5 p-4">
           <div className="space-y-1">
             <label className="text-xs font-bold text-zinc-300">
@@ -219,42 +219,42 @@ export default function BookingActions({
 
                   {(refundMode === "full" || refundMode === "partial") && (
                     <div className="space-y-2">
-                    <p className="text-xs leading-6 text-zinc-400">
-                      السيستم مش بيحوّل فلوس. الرجوع بتعمله إنت من تطبيق المحفظة، وهنا
-                      بنسجّل بس إنه اتعمل.
-                      {refundHint.phone && (
-                        <>
-                          {" "}الرقم اللي العميل حوّل منه:{" "}
-                          <span dir="ltr" className="font-bold text-zinc-200">
-                            {refundHint.phone}
-                          </span>
-                        </>
-                      )}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {refundMode === "partial" && (
-                        <input
-                          type="number"
-                          dir="ltr"
-                          min={1}
-                          max={paid}
-                          value={refundAmount}
-                          onChange={(e) => setRefundAmount(e.target.value)}
-                          className={`w-28 ${field}`}
-                        />
-                      )}
-                      <select
-                        value={method}
-                        onChange={(e) => setMethod(e.target.value as RefundMethod)}
-                        className={field}
-                      >
-                        {REFUND_METHODS.map((m) => (
-                          <option key={m} value={m}>
-                            رجّعته بـ {REFUND_METHOD_LABELS[m]}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                      <p className="text-xs leading-6 text-zinc-400">
+                        السيستم مش بيحوّل فلوس. الرجوع بتعمله إنت من تطبيق المحفظة، وهنا
+                        بنسجّل بس إنه اتعمل.
+                        {refundHint.phone && (
+                          <>
+                            {" "}الرقم اللي العميل حوّل منه:{" "}
+                            <span dir="ltr" className="font-bold text-zinc-200">
+                              {refundHint.phone}
+                            </span>
+                          </>
+                        )}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {refundMode === "partial" && (
+                          <input
+                            type="number"
+                            dir="ltr"
+                            min={1}
+                            max={paid}
+                            value={refundAmount}
+                            onChange={(e) => setRefundAmount(e.target.value)}
+                            className={`w-28 ${field}`}
+                          />
+                        )}
+                        <select
+                          value={method}
+                          onChange={(e) => setMethod(e.target.value as RefundMethod)}
+                          className={field}
+                        >
+                          {REFUND_METHODS.map((m) => (
+                            <option key={m} value={m}>
+                              رجّعته بـ {REFUND_METHOD_LABELS[m]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                   )}
                 </div>

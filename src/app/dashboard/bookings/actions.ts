@@ -1,16 +1,16 @@
 "use server";
 
 import { Prisma } from "@/generated/prisma/client";
-import { authOptions } from "@/lib/auth"; // عدّل المسار لو مختلف
 import { writeAudit } from "@/lib/audit";
+import { authOptions } from "@/lib/auth"; // عدّل المسار لو مختلف
 import { isRefundMethod } from "@/lib/payments/methods";
 import {
-  addCash,
-  cancelWithRefund,
-  closeRefundCase as closeCaseInTx,
-  refundBooking as refundInTx,
-  reviveBooking as reviveInTx,
-  type CancelRefund,
+    addCash,
+    cancelWithRefund,
+    closeRefundCase as closeCaseInTx,
+    refundBooking as refundInTx,
+    reviveBooking as reviveInTx,
+    type CancelRefund,
 } from "@/lib/payments/service";
 import { calcPrice, depositOf, type PriceRule } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
@@ -56,6 +56,7 @@ export type CancelInput = {
 const MONEY_ERRORS: Record<string, string> = {
   NOT_FOUND: "الحجز غير موجود.",
   NOT_CANCELLABLE: "الحجز ده مش ممكن يتلغي.",
+  FULLY_PAID: "مينفعش تلغي الحجز بعد سداد المبلغ بالكامل.",
   TOO_MUCH: "مبلغ الاسترداد أكبر من المدفوع.",
   NOTHING_TO_REFUND: "مفيش مبلغ مدفوع يتردّ.",
 };
@@ -278,7 +279,7 @@ export async function completeBooking(bookingId: string): Promise<BookingsState>
   if (!changed) {
     return {
       error:
-        "تقدر تسجّل 'اكتمل' للحجز المؤكد والمدفوع بالكامل بعد ميعاد بدايته. لو عليه متبقي: حصّله كاش (بيتسجّل مكتمل لوحده) أو سجّله 'لم يحضر'.",
+        "تقدر تسجّل 'اكتمل' للحجز المؤكد والمدفوع بالكامل بعد ميعاد بدايته.",
     };
   }
   done();

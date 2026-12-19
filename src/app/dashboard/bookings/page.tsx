@@ -239,7 +239,7 @@ export default async function BookingsPage({ searchParams }: Props) {
                   </div>
 
                   {(netPaid > 0 || refunded > 0) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-col justify-center gap-2">
                       <span>
                         {refunded > 0 && (
                           <span className="text-purple-300">
