@@ -36,6 +36,7 @@ export async function getBookingPageData(id: string, date?: string) {
           instapayNumber: true,
           vodafoneCashNumber: true,
           orangeCashNumber: true,
+          phone: true,
         },
       },
     },

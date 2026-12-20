@@ -112,16 +112,14 @@ export default function BookingPageContent({
                       selectedDate={selectedDate}
                       dayOfWeek={selectedDay}
                       nowMin={nowMin}
+                      timezone={field.tenant.timezone}
+                      ownerPhone={field.tenant.phone}
                       rules={availabilityRules}
                       minDurationMinutes={field.minDurationMinutes}
                       durationStepMinutes={field.durationStepMinutes}
                       bookedIntervals={bookedIntervals}
                       priceRules={priceRules}
-                      fallbackPrice={
-                        field.pricePerHour != null
-                          ? Number(field.pricePerHour)
-                          : null
-                      }
+                      fallbackPrice={field.pricePerHour != null ? Number(field.pricePerHour) : null}
                       instapayNumber={field.tenant.instapayNumber}
                       vodafoneCashNumber={field.tenant.vodafoneCashNumber}
                       orangeCashNumber={field.tenant.orangeCashNumber}
