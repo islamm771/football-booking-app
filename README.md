@@ -106,6 +106,10 @@ NEXTAUTH_SECRET=...        # openssl rand -base64 32
 # اختياري: إشعارات واتساب
 WHATSAPP_TOKEN=...
 WHATSAPP_PHONE_NUMBER_ID=...
+CRON_SECRET=<openssl rand -hex 32>
+NEXT_PUBLIC_VAPID_PUBLIC_KEY="PUBLIC_KEY"
+VAPID_PRIVATE_KEY="PRIVATE_KEY"
+VAPID_SUBJECT="mailto:your-email@example.com"
 ```
 
 ## السكريبتات
